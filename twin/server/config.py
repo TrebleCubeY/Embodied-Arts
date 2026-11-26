@@ -62,6 +62,21 @@ MODE_MIRROR = 1
 MODE_IDLE = 2
 MODE_NAMES = {MODE_FOLLOW: "跟随", MODE_MIRROR: "反向", MODE_IDLE: "无关运动"}
 
+# 桥（robot/robot_bridge.py）的驱动档名，与 web/src/frame.js 的 DRIVE_MODES 一致。
+# 后端只关心 teleop：数字层的反向只在观众遥操这一档发生，预设动作档和停住档都要如实显示。
+DRIVE_TELEOP = "teleop"
+
+# 反向时要取负的关节（JOINT_ORDER 里的下标）：基础回转 + 肩部抬落。
+# 只反这两个的理由：它们决定臂往哪转、有多高，是观众判断"它在不在听人"的那两条；
+# 腕部几根只改末端姿态、被前臂挡着，反了读起来像夹爪坏了，不像反向。
+# 两个零位都是 0、限位对称，所以取负不会越界。
+# 想换组合就改这一行；**别加 wrist_roll**（零位 -90°，取负会翻到 +90、和实机差 180°）。
+MIRROR_JOINTS = (0, 1)  # shoulder_pan, shoulder_lift
+
+# 偏差模式的过渡时长（秒）。瞬跳会像 bug，不像"数字层自己在干别的事"。
+# 0.6–1.2 之间都读得过去；太短看不出是过渡，太长观众会以为卡住了。
+MIRROR_RAMP_SEC = 1.0
+
 # 夹爪角度（度）与 LeRobot 0-100 的换算。
 # 方向实测过：URDF -10° 是闭合、100° 是张开，与官方 README 的「0 全闭 / 100 全开」一致。
 # 但实机的电机零位还没核对，所以 grip 只用于显示，前端不得拿它驱动关节。

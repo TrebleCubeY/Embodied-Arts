@@ -4,8 +4,10 @@
     calibrator.apply(raw)     → 度             ← 加零位偏移
     scheduler.step(actual)    → (target, mode, blend)
 
-本期 ModeScheduler 只实现跟随，反向与无关运动留空分支。
+本期 ModeScheduler 做跟随与反向。无关运动（MODE_IDLE）仍是空分支。
 """
+
+import time
 
 import config
 
@@ -66,20 +68,100 @@ class Calibrator:
         return max(0.0, min(100.0, v))
 
 
+def _smoothstep(u: float) -> float:
+    u = min(1.0, max(0.0, u))
+    return u * u * (3.0 - 2.0 * u)
+
+
 class ModeScheduler:
     """跟随 / 反向 / 无关运动 + 过渡插值。
 
-    本期只做跟随：target = actual 直通，blend 恒为 255（没有过渡在进行）。
-    反向模式的公式（技术方案第 5.2 节，别写成直接取负）：
-        q' = lo + hi - q      # 在关节限位区间内做反射，天然不越界
-    夹爪不参与反向。各模式的驻留时间与过渡曲线见第 5.5 节。
+    反向只在"观众遥操"这一档发生，而且只改 target —— actual 永远是实机读数。
+    观众看到的相悖感就来自这一条：屏幕上那条臂的角度与实物对不上，可读数本身是真的。
+
+    进入与退出都由档位事件驱动（`on_drive`），不是随机、不是按比例：
+    第 1 次进入遥操 = 同步，第 2 次 = 反向，第 3 次 = 同步……
+
+    只反 config.MIRROR_JOINTS 里的关节（默认基础回转 + 肩部抬落）。
+    这两个零位都是 0，所以"绕零位反射"退化成取负；限位对称，不会越界，也不用 clip。
+    夹爪（第 6 维）永远不参与 —— 它一开一合几十度，反了只会像夹爪坏了。
     """
 
-    def __init__(self):
-        self.mode = config.MODE_FOLLOW
+    def __init__(self, verbose: bool = True):
+        # 目标状态（要不要反）与当前混合量（0 跟随 … 255 完全反向）分开：
+        # 切档之后有一段时间两者不一致，那就是过渡。
+        self.mirror = False
+        self.blend = 0
+        self.verbose = verbose
+        # 进过几次遥操档。奇数次进 = 同步，偶数次 = 反向
+        self.entries = 0
+        self._target_blend = 0
+        self._from_blend = 0
+        self._ramp_at = None
 
-    def step(self, actual: list):
-        if self.mode == config.MODE_FOLLOW:
-            return list(actual), config.MODE_FOLLOW, 255
-        # 反向与无关运动还没做
-        return list(actual), config.MODE_FOLLOW, 255
+    # ------------------------------------------------------------ 档位
+
+    def on_drive(self, msg: dict):
+        """桥报上来的档位。只认"从别的档切进/切出遥操"，幂等重复点击不算。"""
+        prev = msg.get("prev")
+        mode = msg.get("mode")
+        # prev 缺失的是暂停回报（Drive.set_paused）和 hello 里的状态快照，
+        # 它们不是"切换"，照着翻一次就会让重连改掉数字层的行为。
+        if not prev or prev == mode:
+            return
+
+        if mode == config.DRIVE_TELEOP:
+            self.entries += 1
+            self.mirror = self.entries % 2 == 0
+            why = f"第 {self.entries} 次进遥操档"
+        elif prev == config.DRIVE_TELEOP:
+            # 离开遥操档：预设动作和停住讲的是"它自己在动"，数字层必须如实显示
+            self.mirror = False
+            why = "离开遥操档"
+        else:
+            return
+
+        self._start_ramp()
+        if self.verbose:
+            print(
+                f"  数字层 → {'反向' if self.mirror else '跟随'}"
+                f"（{why}，{config.MIRROR_RAMP_SEC:g}s 过渡）"
+            )
+
+    def _start_ramp(self):
+        self._from_blend = self.blend
+        self._target_blend = 255 if self.mirror else 0
+        self._ramp_at = time.perf_counter()
+
+    # ------------------------------------------------------------ 每帧
+
+    def _advance_blend(self, now: float):
+        if self._ramp_at is None:
+            return
+        u = (now - self._ramp_at) / max(1e-3, config.MIRROR_RAMP_SEC)
+        span = self._target_blend - self._from_blend
+        self.blend = int(round(self._from_blend + span * _smoothstep(u)))
+        if u >= 1.0:
+            self.blend = self._target_blend
+            self._ramp_at = None
+
+    def mirrored(self, actual: list) -> list:
+        """反向后的目标角。只动 MIRROR_JOINTS 里那几个，夹爪原样。"""
+        target = list(actual)
+        for i in config.MIRROR_JOINTS:
+            target[i] = -actual[i]
+        target[5] = actual[5]
+        return target
+
+    def step(self, actual: list, now: float = None):
+        if now is None:
+            now = time.perf_counter()
+        self._advance_blend(now)
+
+        if self.blend <= 0:
+            return list(actual), config.MODE_FOLLOW, 0
+
+        want = self.mirrored(actual)
+        s = self.blend / 255.0
+        target = [a + (w - a) * s for a, w in zip(actual, want)]
+        return target, config.MODE_MIRROR, self.blend

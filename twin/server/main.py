@@ -232,6 +232,9 @@ def main() -> int:
         kind = msg.get("type")
         if kind == "drive":
             cast.set_drive(msg)
+            # 数字层要不要反向，由"档位真的变了"决定：事件里带 prev，
+            # 幂等重复点击和暂停回报都不带（或 prev == mode），不会被当成一次进入。
+            sched.on_drive(msg)
         elif kind == "action":
             ev = make_action_event(msg.get("name"), lib)
             cast.queue_event(ev)

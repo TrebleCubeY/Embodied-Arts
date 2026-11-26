@@ -86,6 +86,50 @@ async function clickButton(cdp, text) {
   if (!ok) throw new Error(`点不到按钮「${text}」（找不到或已禁用）`);
 }
 
+// 驱动档按钮按 frame.js 的 DRIVE_MODES 顺序排：teleop / keyframes / hold
+const DRIVE_INDEX = { teleop: 0, keyframes: 1, hold: 2 };
+
+/** 点代码层顶部的驱动档按钮（真实按钮：页面 → 后端 → 桥） */
+async function clickDrive(cdp, mode) {
+  const ok = await cdp.evaluate(
+    `
+    const b = document.querySelectorAll('#console .drivebar .dbtn')[${DRIVE_INDEX[mode]}];
+    if (!b) return false;
+    b.click();
+    return true;
+  `,
+    { async: true },
+  );
+  if (!ok) throw new Error(`点不到驱动档「${mode}」（代码层没建出来？）`);
+}
+
+/** 读数字层当前的模式读数（都是后端真的算出来的值，不是页面猜的） */
+async function readMirror(cdp) {
+  return cdp.readHook(`(() => {
+    const w = window.__TWIN__;
+    if (!w || !w.twin) return null;
+    return {
+      mode: w.twin.mode,
+      blend: w.twin.blend,
+      target: [...w.twin.targetDeg],
+      actual: [...w.twin.actualDeg],
+    };
+  })()`);
+}
+
+/** 等数字层进入某个模式并把过渡走完。无头下渲染循环只有几帧每秒，所以要轮询。
+ *  不能只等 blend 落到 0/255 —— 跟随态 blend 本来就是 0，那样会立刻返回旧值。 */
+async function waitMode(cdp, expectMode, ms = 6000) {
+  const t0 = Date.now();
+  let s = null;
+  for (;;) {
+    s = await readMirror(cdp);
+    if (s && s.mode === expectMode && (s.blend === 0 || s.blend === 255)) return s;
+    if (Date.now() - t0 > ms) return s;
+    await sleep(120);
+  }
+}
+
 /** 在一段时间窗里采页面状态：帧数、各关节变化范围、末端轨迹长度、最大帧间隔 */
 async function probeWindow(cdp, ms) {
   return cdp.evaluate(
@@ -295,6 +339,9 @@ async function main() {
         check(maxOf(moving.span) > 5, '关节确实在动', `最大关节变化 ${maxOf(moving.span).toFixed(2)}°`);
         check(moving.eePath > 0.01, '末端有位移', `轨迹 ${(moving.eePath * 1000).toFixed(1)} mm`);
 
+        // 桥在跑时才有驱动档事件；动作库数据源下没有桥，跟档位有关的两段都跳过
+        const remoteDrive = await cdp.readHook('window.__TWIN__.twin.drive');
+
         // 暂停：点真实按钮，走完「按钮 → 上行消息 → 后端冻结时钟 → 帧里姿态不动」整条路
         await clickButton(cdp, '暂停');
         await sleep(700); // λ=15 的时间常数约 67ms，等它收敛到位再测
@@ -306,24 +353,31 @@ async function main() {
           '暂停不等于断线（连接还在、帧还在来）',
           `${idle.linkState} · ${idle.frames} 帧`,
         );
-        check(idle.span[0] < 0.05 && maxOf(idle.span) < 0.05, '暂停后关节纹丝不动', `最大变化 ${maxOf(idle.span).toFixed(4)}°`);
-        check(idle.eePath < 0.001, '暂停后末端不动', `${(idle.eePath * 1000).toFixed(2)} mm`);
-        // 阈值自校准：不写死毫米数，要求运动比静息抖动大一个数量级
-        check(
-          moving.eePath > Math.max(idle.eePath, 1e-5) * 10,
-          '运动幅度远大于静息抖动',
-          `${(moving.eePath * 1000).toFixed(1)} mm vs ${(idle.eePath * 1000).toFixed(2)} mm`,
-        );
+        if (remoteDrive) {
+          // remote 源下冻结的是后端播放时钟，实机读数不受它影响 —— 这几条问的前提不存在
+          console.log('  跳过「暂停后不动」（remote 源：暂停冻结的是播放时钟，不是实机读数）');
+        } else {
+          check(idle.span[0] < 0.05 && maxOf(idle.span) < 0.05, '暂停后关节纹丝不动', `最大变化 ${maxOf(idle.span).toFixed(4)}°`);
+          check(idle.eePath < 0.001, '暂停后末端不动', `${(idle.eePath * 1000).toFixed(2)} mm`);
+          // 阈值自校准：不写死毫米数，要求运动比静息抖动大一个数量级
+          check(
+            moving.eePath > Math.max(idle.eePath, 1e-5) * 10,
+            '运动幅度远大于静息抖动',
+            `${(moving.eePath * 1000).toFixed(1)} mm vs ${(idle.eePath * 1000).toFixed(2)} mm`,
+          );
+        }
 
         await clickButton(cdp, '继续');
         await sleep(700);
         const resumed = await probeWindow(cdp, 1500);
         check(resumed.paused === false, '后端确认已恢复', `paused = ${resumed.paused}`);
-        check(
-          resumed.eePath > Math.max(idle.eePath, 1e-5) * 5,
-          '恢复后末端重新开始移动',
-          `${(resumed.eePath * 1000).toFixed(1)} mm`,
-        );
+        if (!remoteDrive) {
+          check(
+            resumed.eePath > Math.max(idle.eePath, 1e-5) * 5,
+            '恢复后末端重新开始移动',
+            `${(resumed.eePath * 1000).toFixed(1)} mm`,
+          );
+        }
 
         // 接管：外部写入之后，渲染循环不该再覆盖它
         await cdp.evaluate('window.__TWIN_SET_JOINT__("elbow_flex", 0.9)');
@@ -349,6 +403,48 @@ async function main() {
         // 交还状态帧，后面几条静态检查要有干净起点
         await clickButton(cdp, '回到跟随');
         await sleep(300);
+
+        // ——— 反向：只在遥操档、只反基础回转 + 肩部抬落、依次切换
+        // 放在接管之后：切档会让桥开始写 follower，假桥"写什么读什么"，
+        // 之后的读数就不再扫掠了，前面几条依赖"真的在动"的检查会被这步搅掉。
+        if (!remoteDrive) {
+          console.log('  跳过反向检查（当前数据源没有桥，驱动档事件不会上报）');
+        } else {
+          // 一次"进入"= 先切到停住，再切回遥操。重复点同一档不算进入
+          const enterTeleop = async (expectMode) => {
+            await clickDrive(cdp, 'hold');
+            await sleep(300);
+            await clickDrive(cdp, 'teleop');
+            return waitMode(cdp, expectMode);
+          };
+          const a = await enterTeleop(0);
+          const b = await enterTeleop(1);
+          const c = await enterTeleop(0);
+          check(
+            a?.mode === 0 && b?.mode === 1 && c?.mode === 0,
+            '进三次遥操档：跟随 → 反向 → 跟随',
+            `${a?.mode} → ${b?.mode} → ${c?.mode}（blend ${a?.blend}/${b?.blend}/${c?.blend}）`,
+          );
+          // MIRROR_JOINTS = (0, 1)，其余四个必须原样
+          const fwd = b
+            ? [2, 3, 4, 5].filter((i) => Math.abs(b.target[i] - b.actual[i]) > 0.5)
+            : [];
+          check(
+            b?.blend === 255 &&
+              Math.abs(b.target[0] + b.actual[0]) < 0.5 &&
+              Math.abs(b.target[1] + b.actual[1]) < 0.5,
+            '反向时 pan / lift 取负（±0.5°）',
+            b ? `pan ${b.actual[0].toFixed(1)}→${b.target[0].toFixed(1)}  lift ${b.actual[1].toFixed(1)}→${b.target[1].toFixed(1)}` : '没读到',
+          );
+          check(
+            fwd.length === 0,
+            '反向时其余四根（含夹爪）原样透传',
+            fwd.length ? `被改动的关节下标 ${fwd.join(',')}` : '肘 / 腕三根与夹爪都没动',
+          );
+          // 收尾回停住档：别把真臂留在遥操档上
+          await clickDrive(cdp, 'hold');
+          await sleep(300);
+        }
       }
 
       const before = await cdp.evaluate('window.__TWIN_SAMPLE__()');
