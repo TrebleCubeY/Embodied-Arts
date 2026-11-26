@@ -82,11 +82,12 @@ class ModeScheduler:
     进入与退出都由档位事件驱动（`on_drive`），不是随机、不是按比例：
     第 1 次进入遥操 = 同步，第 2 次 = 反向，第 3 次 = 同步……
 
-    反向有两套写法，见 config 里那两条注释：
-      - MIRROR_JOINTS      绝对镜像 target = -actual（底座回转）
-      - MIRROR_REL_JOINTS  增量反向 target = 2*anchor - actual（肘 + 腕部俯仰）
-    增量反向的 anchor 在切进反向那一帧采下来，所以起点不跳、幅度和实机一致 ——
-    人手掰多少度，屏幕就往反方向走多少度。夹爪永远不参与。
+    反向是一条规则：config.MIRROR_JOINTS 里的关节做「相对零位镜像」
+
+        target[i] = 2 * NEUTRAL_DEG[i] - actual[i]
+
+    其余关节原样跟随，夹爪永远不参与。因为这些关节零位都是 0，实际就是取负；
+    写成 2N−q 是为了以后加零位非 0 的关节（腕部自转 −90°）时公式仍然对。
     """
 
     def __init__(self, verbose: bool = True):
@@ -97,8 +98,6 @@ class ModeScheduler:
         self.verbose = verbose
         # 进过几次遥操档。奇数次进 = 同步，偶数次 = 反向
         self.entries = 0
-        # 增量反向的锚点：切进反向那一刻的实机姿态。None 表示等下一帧去采
-        self.anchor = None
         self._target_blend = 0
         self._from_blend = 0
         self._ramp_at = None
@@ -126,8 +125,6 @@ class ModeScheduler:
             return
 
         self._start_ramp()
-        # 锚点每切一次都重新采：退出再进来，起点应该是那时候的实机姿态，不是上一次的
-        self.anchor = None
         if self.verbose:
             print(
                 f"  数字层 → {'反向' if self.mirror else '跟随'}"
@@ -152,29 +149,19 @@ class ModeScheduler:
             self._ramp_at = None
 
     def mirrored(self, actual: list) -> list:
-        """反向后的目标角。
-
-        底座回转是绝对镜像（关于零位翻到对侧），肘和腕部俯仰是增量反向
-        （以切入反向那一刻的姿态为锚点，实机往哪走、屏幕就往反方向走同样的幅度）。
-        """
-        ref = self.anchor if self.anchor is not None else actual
+        """反向后的目标角：MIRROR_JOINTS 里那几个做相对零位镜像，其余原样。"""
         target = list(actual)
         for i in config.MIRROR_JOINTS:
-            target[i] = -actual[i]
-        for i in config.MIRROR_REL_JOINTS:
             name = config.JOINT_ORDER[i]
             lo, hi = config.JOINT_LIMITS_DEG[name]
-            target[i] = min(hi, max(lo, 2.0 * ref[i] - actual[i]))
+            # 三个关节限位都对称，正常不会触发 clip；留着是给以后换关节时兜底
+            target[i] = min(hi, max(lo, 2.0 * config.NEUTRAL_DEG[i] - actual[i]))
         target[5] = actual[5]
         return target
 
     def step(self, actual: list, now: float = None):
         if now is None:
             now = time.perf_counter()
-        # 锚点在第一帧（blend 还是 0 的时候）就采，别等过渡走起来才采 ——
-        # 那样起点就差几十毫秒的动作量
-        if self.mirror and self.anchor is None:
-            self.anchor = list(actual)
         self._advance_blend(now)
 
         if self.blend <= 0:
