@@ -82,9 +82,11 @@ class ModeScheduler:
     进入与退出都由档位事件驱动（`on_drive`），不是随机、不是按比例：
     第 1 次进入遥操 = 同步，第 2 次 = 反向，第 3 次 = 同步……
 
-    只反 config.MIRROR_JOINTS 里的关节（默认基础回转 + 肩部抬落）。
-    这两个零位都是 0，所以"绕零位反射"退化成取负；限位对称，不会越界，也不用 clip。
-    夹爪（第 6 维）永远不参与 —— 它一开一合几十度，反了只会像夹爪坏了。
+    反向有两套写法，见 config 里那两条注释：
+      - MIRROR_JOINTS      绝对镜像 target = -actual（底座回转）
+      - MIRROR_REL_JOINTS  增量反向 target = 2*anchor - actual（肘 + 腕部俯仰）
+    增量反向的 anchor 在切进反向那一帧采下来，所以起点不跳、幅度和实机一致 ——
+    人手掰多少度，屏幕就往反方向走多少度。夹爪永远不参与。
     """
 
     def __init__(self, verbose: bool = True):
@@ -95,6 +97,8 @@ class ModeScheduler:
         self.verbose = verbose
         # 进过几次遥操档。奇数次进 = 同步，偶数次 = 反向
         self.entries = 0
+        # 增量反向的锚点：切进反向那一刻的实机姿态。None 表示等下一帧去采
+        self.anchor = None
         self._target_blend = 0
         self._from_blend = 0
         self._ramp_at = None
@@ -122,6 +126,8 @@ class ModeScheduler:
             return
 
         self._start_ramp()
+        # 锚点每切一次都重新采：退出再进来，起点应该是那时候的实机姿态，不是上一次的
+        self.anchor = None
         if self.verbose:
             print(
                 f"  数字层 → {'反向' if self.mirror else '跟随'}"
@@ -146,16 +152,29 @@ class ModeScheduler:
             self._ramp_at = None
 
     def mirrored(self, actual: list) -> list:
-        """反向后的目标角。只动 MIRROR_JOINTS 里那几个，夹爪原样。"""
+        """反向后的目标角。
+
+        底座回转是绝对镜像（关于零位翻到对侧），肘和腕部俯仰是增量反向
+        （以切入反向那一刻的姿态为锚点，实机往哪走、屏幕就往反方向走同样的幅度）。
+        """
+        ref = self.anchor if self.anchor is not None else actual
         target = list(actual)
         for i in config.MIRROR_JOINTS:
             target[i] = -actual[i]
+        for i in config.MIRROR_REL_JOINTS:
+            name = config.JOINT_ORDER[i]
+            lo, hi = config.JOINT_LIMITS_DEG[name]
+            target[i] = min(hi, max(lo, 2.0 * ref[i] - actual[i]))
         target[5] = actual[5]
         return target
 
     def step(self, actual: list, now: float = None):
         if now is None:
             now = time.perf_counter()
+        # 锚点在第一帧（blend 还是 0 的时候）就采，别等过渡走起来才采 ——
+        # 那样起点就差几十毫秒的动作量
+        if self.mirror and self.anchor is None:
+            self.anchor = list(actual)
         self._advance_blend(now)
 
         if self.blend <= 0:

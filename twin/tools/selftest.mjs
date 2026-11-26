@@ -425,21 +425,39 @@ async function main() {
             '进三次遥操档：跟随 → 反向 → 跟随',
             `${a?.mode} → ${b?.mode} → ${c?.mode}（blend ${a?.blend}/${b?.blend}/${c?.blend}）`,
           );
-          // MIRROR_JOINTS = (0, 1)，其余四个必须原样
-          const fwd = b
-            ? [2, 3, 4, 5].filter((i) => Math.abs(b.target[i] - b.actual[i]) > 0.5)
-            : [];
+
+          // 再进一次（第 4 次 = 反向）并停在这里采数。上面三次已经回到同步，
+          // 拿 b 去采会采到同步态的帧
+          const d = await enterTeleop(1);
+          // 反向稳定后隔 420ms 采三帧。判据用不变量，不用具体数值：
+          //   底座回转 = 绝对镜像 → target + actual ≈ 0
+          //   肘 / 腕俯仰 = 增量反向 → target + actual ≈ 2*anchor（常数，页面拿不到 anchor）
+          //   肩 / 腕自转 / 夹爪 → target == actual
+          const snap = [d];
+          for (let i = 0; i < 2; i += 1) {
+            await sleep(420);
+            snap.push(await readMirror(cdp));
+          }
+          const col = (i, f) => snap.map((s) => f(s, i));
+          const spread = (arr) => Math.max(...arr) - Math.min(...arr);
+          const moved = Math.max(...[0, 1, 2, 3].map((i) => spread(col(i, (s, k) => s.actual[k]))));
+          check(moved > 2, '反向期间实机读数确实在变（否则下面几条不成立）', `最大关节变化 ${moved.toFixed(1)}°`);
+
+          const panSum = Math.max(...col(0, (s, k) => Math.abs(s.target[k] + s.actual[k])));
+          const elbSum = spread(col(2, (s, k) => s.target[k] + s.actual[k]));
+          const wriSum = spread(col(3, (s, k) => s.target[k] + s.actual[k]));
+          check(panSum < 0.6, '底座回转是绝对镜像（target + actual ≈ 0）', `最大 ${panSum.toFixed(2)}°`);
           check(
-            b?.blend === 255 &&
-              Math.abs(b.target[0] + b.actual[0]) < 0.5 &&
-              Math.abs(b.target[1] + b.actual[1]) < 0.5,
-            '反向时 pan / lift 取负（±0.5°）',
-            b ? `pan ${b.actual[0].toFixed(1)}→${b.target[0].toFixed(1)}  lift ${b.actual[1].toFixed(1)}→${b.target[1].toFixed(1)}` : '没读到',
+            elbSum < 0.6 && wriSum < 0.6,
+            '肘 / 腕俯仰是增量反向（target + actual 恒定）',
+            `三帧的和抖动 肘 ${elbSum.toFixed(2)}° / 腕 ${wriSum.toFixed(2)}°`,
           );
+
+          const keep = [1, 4, 5].map((i) => Math.max(...col(i, (s, k) => Math.abs(s.target[k] - s.actual[k]))));
           check(
-            fwd.length === 0,
-            '反向时其余四根（含夹爪）原样透传',
-            fwd.length ? `被改动的关节下标 ${fwd.join(',')}` : '肘 / 腕三根与夹爪都没动',
+            Math.max(...keep) < 0.6,
+            '肩 / 腕自转 / 夹爪原样透传',
+            `肩 ${keep[0].toFixed(2)}° 腕自转 ${keep[1].toFixed(2)}° 夹爪 ${keep[2].toFixed(2)}°`,
           );
           // 收尾回停住档：别把真臂留在遥操档上
           await clickDrive(cdp, 'hold');
