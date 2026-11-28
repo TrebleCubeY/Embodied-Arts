@@ -127,7 +127,10 @@ html, body { margin: 0; height: 100%; }
 body {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
+  /* clip 而不是 hidden：hidden 仍然是**滚动容器**，代码块里那一下 scrollIntoView
+     会把 body 一起滚上去 —— 整页跟着错位。clip 不建立滚动容器，scrollIntoView
+     到它这里就停住了。满屏 grid 布局本来没有任何滚动需求。 */
+  overflow: clip;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -404,7 +407,10 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden;
+  /* 同上：必须是 clip。这里是"驱动块和关节角整块消失"的直接原因 ——
+     代码块滚到底之后 scrollIntoView 继续把 #console 往上滚，
+     顶部两块就出了可视区，而 #console 自己看不见滚动条。 */
+  overflow: clip;
   background: var(--surface);
 }
 
@@ -418,12 +424,19 @@ body {
   border-bottom: 1px solid var(--rule);
 }
 #console .block:last-child { border-bottom: 0; }
-/* 高度怎么分：代码是这块屏的主体，至少占 60%；事件吃剩下的，不够就自己滚。
-   不这么写的话，关节角和驱动两块加起来会吃掉半屏，代码只剩四行。
-   用 vh 而不是 %：flex item 的百分比 min-height 在父容器是 flex 时不可靠。 */
-#console .block.sec-code { flex: 1 1 auto; min-height: 60vh; overflow: hidden; }
-/* 事件给一个下限：代码块 60vh 是硬要求，但事件被压到只剩标题就没意义了 */
-#console .block.grow { flex: 1 1 0; min-height: calc(var(--u) * 4.2); }
+/* 高度怎么分：驱动和关节角固定，代码块吃剩下的，事件有上限。
+   早先这里写的是 `min-height: 60vh`，在任何一块屏（?view=twin / ?view=code）
+   下都成立 —— 但窗口一矮、或者浏览器缩放到 110%，60vh 就把总高顶出去，
+   事件块被挤没、代码块被裁。现在只留一个"至少十行"的下限，
+   其余交给 flex 分配：总高永远等于容器高，溢出这件事从结构上消失。 */
+#console .block.sec-code { flex: 1 1 auto; min-height: calc(var(--u) * 10); overflow: hidden; }
+/* 事件给一个下限，但不许吃掉代码的空间：不增长、可收缩、封顶 24vh */
+#console .block.grow {
+  flex: 0 1 auto;
+  min-height: calc(var(--u) * 4.2);
+  max-height: 24vh;
+  overflow: hidden;
+}
 
 .block-head {
   display: flex;
@@ -951,11 +964,23 @@ body[data-view="code"] {
   --u: clamp(15px, 0.95vw + 6px, 26px);
   --pad: clamp(18px, 1.6vw, 34px);
   --gap: clamp(14px, 1.6vw, 30px);
+  /* 窄屏那条 @media 把 body 改回了 overflow: auto（双屏上下摞时确实要能滚）。
+     单屏视图没有可滚的东西，必须压回 clip，否则代码块里那一下 scrollIntoView
+     又能把整页滚走。 */
+  overflow: clip;
 }
+
+/* 同一条 @media 还把 body 的行模板写成 `auto auto`。单屏视图要压回来：
+   twin 是「标题 + 铺满」，code 没有标题、直接铺满（那条在文件末尾）。 */
+body[data-view="twin"] { grid-template-rows: auto minmax(0, 1fr); }
 
 body[data-view="twin"] #spread,
 body[data-view="code"] #spread {
   grid-template-columns: minmax(0, 1fr);
+  /* rows 也必须覆盖：窄屏那条 @media 给 #spread 写的是 `52vh / gap / auto`，
+     那是给双屏上下摞用的。单屏视图只剩一块屏，落在那 52vh 里 —— 窗口一窄，
+     代码屏就只有半个屏高，下面全是空白。 */
+  grid-template-rows: minmax(0, 1fr);
   padding: 0 var(--gap) var(--gap);
 }
 
