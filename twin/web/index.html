@@ -19,6 +19,28 @@
   }
 }
 </script>
+
+<!-- 模块初始化一旦抛错，页面会停在半路：既不白屏也不报错，探针和自检只能
+     等一个永远不会出现的"就绪"。这里先立一个桩并把全局错误收下来，
+     现场看到白屏时也能一眼知道是哪一行炸的（控制台里同样会打）。 -->
+<script>
+  // ready 必须是 false：渲染循环里 `if (dbg.ready)` 一旦被这个桩骗过去，
+  // 就会去写 dbg.twin.targetDeg，而那个结构要等 installDebug 才建出来。
+  window.__TWIN__ = { ready: false, booting: true, error: null, twin: {}, link: {} };
+  window.__BOOT_ERRORS__ = [];
+  addEventListener('error', (e) => {
+    const msg = e.message || String(e.error || e);
+    window.__BOOT_ERRORS__.push(msg);
+    window.__TWIN__.error = msg;
+    window.__TWIN__.booting = false;
+  });
+  addEventListener('unhandledrejection', (e) => {
+    const msg = String(e.reason);
+    window.__BOOT_ERRORS__.push(msg);
+    window.__TWIN__.error = msg;
+    window.__TWIN__.booting = false;
+  });
+</script>
 </head>
 <body>
 

@@ -1003,104 +1003,114 @@ ol.trace {
 .panel button:disabled { border-color: var(--rule); color: var(--ink-4); cursor: default; }
 .panel .note { margin-top: calc(var(--u) * 0.5); font-size: var(--t-xs); line-height: 1.5; color: var(--ink-4); }
 
-/* ───────────────────────────────────────── 右屏 · 展览（一屏只有一段代码）
+/* ───────────────────────────────────────── 右屏 · 展览（整屏滚动）
 
-   V4 的右侧就是这一屏：等宽字、留白足、一屏只读一段。
-   没有 tab、没有驱动档、没有关节尺 —— 那些在操作者入口。
+   观众屏上的代码不是"一屏一段"，是一条一直在往上流的通路：
+   四段片段首尾相接、内容两遍、恒速上移，滚完一遍正好接回开头。
+   铺满整块屏，字号按 vw/vh 双约束给 —— 竖屏 1080 宽落在 2.6vw ≈ 28px。
 
-   字号这里按 vw/vh 双约束给：竖向屏 1080 宽时落在 2.2vw ≈ 24px，
-   一行 60 字符刚好不折；横屏时由 2.1vh 兜住，不会被顶到屏幕外面。 */
+   为什么滚动：静止的一段代码观众读两眼就走了；一直在动的代码才像"正在跑"。
+   代价是读不完整 —— 所以高亮仍然只在真实状态对应的那一行上，
+   滚动位置只决定"哪一段正对着屏幕中线"，不编造任何信号。 */
 
 #console.exhibit {
-  display: grid;
-  place-content: center;
-  padding: clamp(16px, 4vh, 64px) clamp(14px, 3.4vw, 64px);
+  display: block;
+  position: relative;
+  padding: 0;
   overflow: hidden;
   background: var(--surface);
 }
 
-#console.exhibit .code-stage {
-  width: 100%;
-  min-width: 0;
-}
-
-#console.exhibit .plate-head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.9em;
-  margin: 0 0 clamp(10px, 2.2vh, 30px);
-  font-family: var(--font-mono);
-  font-size: calc(var(--u) * 0.8);
-  letter-spacing: 0.18em;
-  color: var(--code-muted);
-}
-#console.exhibit .plate-tag {
-  /* 「代码节选」——引用的是整理过的片段，得标出来，不然像是整份源码 */
-  padding-bottom: 0.15em;
-  border-bottom: 1px solid currentColor;
-  white-space: nowrap;
-}
-#console.exhibit .plate-src {
+.code-scroll {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  font-style: normal;
-  letter-spacing: 0.06em;
-  text-overflow: ellipsis;
+}
+/* 上下渐隐：滚出画面的行淡进底色，比硬切好看。
+   用伪元素而不是 mask —— mask 在软件渲染下每次重绘都要重新光栅化。 */
+.code-scroll::before,
+.code-scroll::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  height: clamp(26px, 6vh, 96px);
+  pointer-events: none;
+}
+.code-scroll::before {
+  top: 0;
+  background: linear-gradient(to bottom, var(--surface) 6%, transparent);
+}
+.code-scroll::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--surface) 6%, transparent);
+}
+
+.code-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: calc(var(--u) * 1.2) clamp(14px, 3.2vw, 56px);
+  will-change: transform;
+}
+
+.cs-block { margin: 0 0 clamp(16px, 3.2vh, 48px); }
+
+/* 每段的抬头，长成注释的样子：`# render · twin/web/src/main.js` */
+.cs-head {
+  margin: 0 0 0.6em;
+  font-family: var(--font-mono);
+  font-size: clamp(11px, 1.05vw, 18px);
+  letter-spacing: 0.16em;
+  color: var(--code-muted);
+  opacity: 0.5;
   white-space: nowrap;
-  opacity: 0.7;
 }
+.cs-hash { opacity: 0.75; }
 
-#console.exhibit ol.code {
-  overflow: visible;
+.cs-lines {
+  list-style: none;
+  margin: 0;
   padding: 0;
-  /* 竖向屏 1080 宽时落在 2.7vw ≈ 29px：最长那一行 51 字符刚好不折，
-     再大一点就得换行，换行会把缩进结构的可读性整个破坏掉。 */
-  font-size: clamp(14px, min(2.7vw, 2.35vh), 38px);
+  /* 字号由 JS 按"最长那一行刚好铺满屏宽"算出来（见 console.js 的 measureScroll），
+     这里的 clamp 只是没算出来之前的兜底。 */
+  font-size: var(--code-f, clamp(13px, min(2.6vw, 2.2vh), 34px));
 }
-#console.exhibit ol.code.overflowing::before,
-#console.exhibit ol.code.overflowing::after { content: none; }
-
-#console.exhibit .code .ln {
-  grid-template-columns: 1.9em minmax(0, 1fr);
-  gap: 0.6em;
-  padding: 0.12em 0.5em 0.12em 0.45em;
+.cs-lines li {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr);
+  gap: 0.55em;
+  padding: 0.1em 0.5em 0.1em 0.4em;
   border-left: 2px solid transparent;
 }
-#console.exhibit .code .ln code,
-#console.exhibit .code .lno {
-  /* 展览的字号由 ol.code 给，行高留足 —— 一屏十行，读的是节奏不是密度 */
+/* 不折行：滚动时折行会让行高不齐，"中线落在哪一段"就算不准了。
+   行宽已经按最长那一行控好（51 字符），再长就裁掉边缘。 */
+.cs-lines li code,
+.cs-lines li .lno {
+  font-family: var(--font-mono);
   font-size: inherit;
-  line-height: 1.62;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  line-height: 1.55;
+  white-space: pre;
 }
-#console.exhibit .code .ln code { color: var(--ink); }
-#console.exhibit .code .lno { color: var(--code-muted); opacity: 0.5; }
+.cs-lines li code { overflow: hidden; color: var(--ink); }
+.cs-lines li .lno { color: var(--code-muted); opacity: 0.45; text-align: right; }
 
-/* 当前行：一条细线 + 一档底色。红强调打开时这条线才变红，
-   否则它只是"比周围亮一档" —— 红只点在代码上，不点满整块屏。 */
-#console.exhibit .code .ln.lit {
+/* 当前行：一条细线 + 一档底色，和操作台同一个读法 */
+.cs-lines li.lit {
   border-left-color: var(--code-accent);
   background: var(--code-active);
 }
-#console.exhibit .code .ln.lit .lno { color: var(--code-accent); opacity: 1; }
-body[data-accent="red"] #console.exhibit .code .ln.lit { border-left-color: #c0392f; }
-body[data-accent="red"] #console.exhibit .code .ln.lit .lno { color: #c0392f; }
+.cs-lines li.lit .lno { color: var(--code-accent); opacity: 1; }
+body[data-accent="red"] .cs-lines li.lit { border-left-color: #c0392f; }
+body[data-accent="red"] .cs-lines li.lit .lno { color: #c0392f; }
 
 /* 展览只留两档语法色：关键字与数字。九种颜色在三米外就是一片噪点 */
-#console.exhibit .pk-kw { color: var(--ink); font-weight: 600; }
-#console.exhibit .pk-num { color: var(--code-num); }
-#console.exhibit .pk-str { color: var(--code-num); }
-#console.exhibit .pk-com { color: var(--code-muted); font-style: italic; }
-
-#console.exhibit .plate-note {
-  margin: clamp(10px, 2.2vh, 28px) 0 0;
-  font-size: calc(var(--u) * 0.82);
-  letter-spacing: 0.06em;
-  line-height: 1.6;
-  color: var(--code-muted);
-  opacity: 0.85;
-  min-height: 1.6em;
-}
+.cs-lines .pk-kw { color: var(--ink); font-weight: 600; }
+.cs-lines .pk-num { color: var(--code-num); }
+.cs-lines .pk-str { color: var(--code-num); }
+.cs-lines .pk-com { color: var(--code-muted); font-style: italic; }
 
 /* 失联提示：展览屏上唯一允许出现的状态文字 */
 .link-note {

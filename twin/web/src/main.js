@@ -34,7 +34,14 @@ import { createLink } from './net.js';
 import { createViewState, FOLLOW, FROZEN, VIEW_STATE_LABEL } from './view-state.js';
 import { createConsole, createTopline, createModeBar } from './console.js';
 import { installDebug } from './debug.js';
-import { readConfig, applyConfig, readGridColors, PRESETS } from './appearance.js';
+import {
+  readConfig,
+  applyConfig,
+  readGridColors,
+  publishAppearance,
+  onAppearance,
+  PRESETS,
+} from './appearance.js';
 import { createOperator } from './operator.js';
 
 const URDF_URL = './models/so101/so101_new_calib.urdf';
@@ -67,16 +74,16 @@ const AUDIENCE = EXHIBITION || VIEW === 'twin' || VIEW === 'code';
 // 操作台：只有单屏双栏（both）或显式 ?op=1 才有操作者入口。
 // ?op=1 展览时也认 —— 那是操作者自己临时打开来调现场的，不是观众能碰到的路径。
 const OPERATOR = params.has('op') || (!EXHIBITION && VIEW === 'both');
-// ?solid=1 退回原来的纯色机身（现场灯光乱时看轮廓更直接，也给自检留退路）
-const SOLID = params.get('solid') === '1';
 
 document.body.dataset.view = VIEW;
 document.body.dataset.mode = EXHIBITION ? 'exhibition' : 'stage';
 document.body.dataset.op = OPERATOR ? '1' : '0';
 
 // 外观：URL 覆盖 → 本地保存 → 预设。默认展览（深灰网格），
-// 改版前那套白纸黑臂保留成 classic 预设。
+// 改版前那套白纸黑臂（含纯色机身）保留成 classic 预设。
 let cfg = readConfig(params, params.get('preset'));
+// ?solid=1 兼容旧参数：等于把机身切成纯色
+if (params.get('solid') === '1') cfg.body = 'solid';
 applyConfig(cfg);
 
 const viewport = document.getElementById('viewport');
@@ -137,6 +144,8 @@ let block = null;
 let ground = null;
 let codeLayer = null;
 let operatorPanel = null;
+// 当前机身质感。切 grid ↔ solid 要重新挂材质，所以记着上一次用的是什么。
+let bodyMode = null;
 const tmpVec = new THREE.Vector3();
 // 数字层的失联提示。节点是静态的，循环里别每帧再查一次 DOM。
 const twinLostEl = document.getElementById('twin-lost');
@@ -173,17 +182,28 @@ const view = createViewState({
  * 只有这一个入口 —— 面板改、URL 改、载入预设文件都走它。分成三条路径的后果
  * 是"面板上调了但 3D 没变"，这种半生效状态在彩排时最难查。
  */
-function applyAppearance(patch) {
+function applyAppearance(patch, { broadcast = false } = {}) {
   if (patch) cfg = { ...cfg, ...patch };
   applyConfig(cfg);
 
   const colors = readGridColors(viewport);
   if (stage) stage.configure(cfg, colors);
   if (ground) updateGround(ground, cfg, colors);
+  // 机身质感切换要重挂材质（网格 ↔ 纯色是两套完全不同的东西）；
+  // 同一种质感下只是改参数，走 updateGridMaterial 就够。
+  if (robot && cfg.body !== bodyMode) {
+    bodyMode = cfg.body;
+    tuneMaterials(robot, { mode: cfg.body });
+  }
   if (robot) updateGridMaterial(robot, colors, cfg);
   reframe?.();
+  // 代码层的滚动速度是 console 自己读的，这里只通知它一下
+  codeLayer?.setSpeed?.(cfg.scroll);
 
   operatorPanel?.sync(cfg);
+  // 只有"人在操作台上改"才往外喊。观众屏收到别人的配置时走的是同一条路径，
+  // 但 broadcast 为 false —— 否则三块屏会互相推来推去。
+  if (broadcast) publishAppearance(cfg);
   return cfg;
 }
 
@@ -221,11 +241,18 @@ if (OPERATOR) {
     operatorPanel = createOperator(host, {
       cfg,
       layout: VIEW === 'both' ? LAYOUT : null,
-      onChange: (next) => applyAppearance(next),
+      onChange: (next) => applyAppearance(next, { broadcast: true }),
       onLayout: (next) => applyLayout(next),
     });
   }
 }
+
+// 别的窗口在操作台改了参数：观众屏跟着变。**只接表现层**，
+// 不碰播放状态、不碰视图状态 —— 观众窗仍然是只订阅的。
+onAppearance((next) => {
+  // 操作台自己也会收到别人的广播（比如另一个操作台窗口），照样应用
+  applyAppearance(next);
+});
 
 // ─────────────────────────────────────────────────────────── 控制
 
@@ -272,6 +299,8 @@ function buildCodeLayer(joints) {
     onDrive: (mode) => sendDrive(mode),
     // 观众屏：只留一段代码 + 失联提示。操作台：完整四段 + 抽屉。
     exhibit: AUDIENCE,
+    // 滚动速度（px/s），后面面板上拖的那条会通过 setSpeed 改它
+    scrollSpeed: cfg.scroll,
   });
   codeLayer.start();
   codeLayer.push('link', '页面就绪');
@@ -431,13 +460,14 @@ function startLink() {
 
 // code 视图：没有 3D 就不进渲染循环，靠定时器保证断流时状态也能刷新
 if (VIEW_CODE && !VIEW_TWIN) {
+  // 先把桩立起来再建代码层：这个视图"就绪"指的是页面起来了，
+  // 不是代码层一定建成功。顺序反过来的话，代码层里任何一个异常都会让
+  // 探针与自检永远等不到就绪，真实报错反而看不到。
+  window.__TWIN__ = { ready: true, view: VIEW, codeOnly: true };
   buildCodeLayer(jointsFromLimits());
   if (loadingEl) loadingEl.hidden = true;
   startLink();
-  // 自检用：code 视图没有 __TWIN__（那套挂在 3D 上），单开一个轻量读数。
-  // 同时补一个最小 __TWIN__ 桩：工具链（probe / selftest）靠它判断"页面报出就绪"，
-  // 没有这个桩，所有对着 code 视图跑的工具都会卡在等待上。
-  window.__TWIN__ = { ready: true, view: VIEW, codeOnly: true };
+  // 自检用：code 视图没有 __TWIN__（那套挂在 3D 上），单开一个轻量读数
   window.__CODE__ = () => ({
     view: VIEW,
     ready: !!link,
@@ -450,6 +480,8 @@ if (VIEW_CODE && !VIEW_TWIN) {
     drive: status.drive?.mode ?? null,
     targetDeg: status.targetDeg.slice(),
     actualDeg: status.actualDeg.slice(),
+    // 展览代码层的滚动读数（探针用）：spans / halfH / offset / 当前高亮的块与 key
+    scroll: codeLayer?.scrollStats?.() ?? null,
   });
   setInterval(() => {
     topline.sync({
@@ -475,7 +507,8 @@ if (stage) {
       robot = r;
 
       // 以下几步都必须在网格真到位之后做，否则包围盒算出来是 (0,0,0)
-      tuneMaterials(r, { mode: SOLID ? 'solid' : 'grid' });
+      tuneMaterials(r, { mode: cfg.body });
+      bodyMode = cfg.body;
       groundModel(r);
       const framing = frameCamera(r, camera, cfg);
 

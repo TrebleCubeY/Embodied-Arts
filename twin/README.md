@@ -40,7 +40,9 @@ python twin/server/library.py --check                        # 只校验三个�
 
 页面参数：`?view=twin|code|both` 选视图（默认 both），`?mode=exhibition` 展览模式（无调参入口），`?preset=exhibition|classic|paper|wire|blue|mono` 换配色（默认 exhibition；`classic` 是改版前那套白纸黑臂），`?op=1` 强制显示操作者入口，`?panel=0` 不要手动控制抽屉，`?plate=0|1|2` 钉住代码层里的某一块，`?diag=1` 左下角打印实时状态，`?ws=0` 不连后端只看静态模型，`?ws=ws://...` 换状态帧地址。
 
-配色与场景参数也能直接写在 URL 上（`?twin=paper&code=dark&fill=70&spacing=8`），操作者入口里有同一组控件，可以命名保存、导出/导入 JSON。这些只影响表现层。
+配色与场景参数也能直接写在 URL 上（`?twin=paper&code=dark&body=solid&fill=70&spacing=8&scroll=220`），操作者入口里有同一组控件，可以命名保存、导出/导入 JSON。这些只影响表现层。
+
+**操作台改完参数，两块观众屏会立刻跟着变**（同源跨窗口广播），刷新也会保留上一次的设置。要钉死某个窗口的配色就在它的 URL 上写 `?preset=...`，那样它不再跟随操作台。
 
 驱动档在代码层最上面三个按钮，键盘 `1` 遥操跟随 / `2` 自动·预设 / `3` 停住 / `0` 暂停继续。三个入口发的都是同一条 WS 控制消息，后端转给 `../robot/robot_bridge.py`。
 

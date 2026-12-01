@@ -191,7 +191,10 @@ export function createModeBar(root) {
   };
 }
 
-export function createConsole(root, { joints, modeBar, onDrive, exhibit = false }) {
+export function createConsole(
+  root,
+  { joints, modeBar, onDrive, exhibit = false, scrollSpeed: initialSpeed = 160 },
+) {
   // modeBar 仍然收下但不再由这里刷：见下面 sync() 的注释。
   void modeBar;
   root.replaceChildren();
@@ -276,23 +279,37 @@ export function createConsole(root, { joints, modeBar, onDrive, exhibit = false 
     });
   }
 
-  // ────────────────────────────────────────────── 代码轮转
+  // ────────────────────────────────────────────── 代码
   //
-  // 展览模式：**一屏只放一块**，没有 tab（tab 是调试入口的东西）。
-  // 它占满整块屏并垂直居中 —— 这是观众唯一会读的那一屏字。
-  const codeBlock = el('section', exhibit ? 'code-stage' : 'block sec-code');
-  const codeTabs = exhibit ? null : el('div', 'tabs');
-  const codeSrc = el('em', exhibit ? 'plate-src' : 'src');
-  const codeHead = el(exhibit ? 'p' : 'h2', exhibit ? 'plate-head' : 'block-head');
-  codeHead.append(
-    el('span', exhibit ? 'plate-tag' : 'lead', exhibit ? '代码节选' : '代码'),
-    codeSrc,
-  );
-  codeBlock.append(codeHead);
-  if (codeTabs) codeBlock.append(codeTabs);
-  const codeList = el('ol', 'code');
-  const codeNote = el('p', exhibit ? 'plate-note' : 'note lit-note');
-  codeBlock.append(codeList, codeNote);
+  // 两种呈现，互斥：
+  //   展览 / 观众屏：整屏铺满，恒速向上流，两遍内容无缝循环（renderScroll）
+  //   操作台：四段面板 + tabs（renderPlate）
+  let codeBlock = null;
+  let codeTabs = null;
+  let codeSrc = null;
+  let codeList = null;
+  let codeNote = null;
+  let scrollBox = null;
+  let track = null;
+
+  if (exhibit) {
+    // 滚动容器。里面那份 track 由 buildScrollTrack() 填，两遍内容首尾相接，
+    // 滚到一半就回到起点 —— 观众看不出接缝。
+    scrollBox = el('div', 'code-scroll');
+    track = el('div', 'code-track');
+    scrollBox.append(track);
+  } else {
+    codeBlock = el('section', 'block sec-code');
+    codeTabs = el('div', 'tabs');
+    codeSrc = el('em', 'src');
+    const h = el('h2', 'block-head');
+    h.append(el('span', 'lead', '代码'), codeSrc);
+    codeBlock.append(h, codeTabs);
+
+    codeList = el('ol', 'code');
+    codeNote = el('p', 'note lit-note');
+    codeBlock.append(codeList, codeNote);
+  }
 
   let pinned = false;
   let plateIndex = 0;
@@ -330,7 +347,7 @@ export function createConsole(root, { joints, modeBar, onDrive, exhibit = false 
   linkNote.hidden = true;
 
   if (exhibit) {
-    root.append(codeBlock, linkNote);
+    root.append(scrollBox, linkNote);
   } else {
     root.append(driveBlock, jointBlock, codeBlock, traceBlock);
   }
@@ -363,21 +380,24 @@ export function createConsole(root, { joints, modeBar, onDrive, exhibit = false 
     matched: false,
   };
 
-  function litKeyFor(s) {
-    const plate = PLATES[plateIndex];
-    if (plate?.id === 'pipeline') {
+  function litKeyForId(id, s) {
+    if (id === 'pipeline') {
       if (s.paused) return 'clock';
       if (s.mode !== 0) return 'schedule';
       if (!state.action) return 'sampleGap';
       return 'broadcast';
     }
-    if (plate?.id === 'render') {
+    if (id === 'render') {
       if (s.viewState === FROZEN) return 'view';
       if (s.viewState === OVERRIDE) return 'manual';
       if (s.lag > MOVING_DEG) return 'follow';
       return 'decode';
     }
-    return null; // 动作块按关键帧下标高亮，见 renderMotion
+    return null;
+  }
+
+  function litKeyFor(s) {
+    return litKeyForId(PLATES[plateIndex]?.id, s);
   }
 
   /** 当前该显示哪一串行。展览取精简段，调试取完整函数体。 */
@@ -387,6 +407,133 @@ export function createConsole(root, { joints, modeBar, onDrive, exhibit = false 
     if (plate.dynamic) return []; // 动态块的行由后端关键帧现生成，见 renderPlate
     if (!exhibit) return plate.lines;
     return plate.exhibit ?? plate.lines;
+  }
+
+  // ────────────────────────────────────────────── 展览：整屏滚动
+
+  // 滚动内容是**静态片段**（通路 / 渲染 / 调度 / 协议）。动作块不进这里：
+  // 它每十几秒按后端关键帧重建一次，滚动到一半重建会跳一格。
+  const SCROLL_PLATES = PLATES.filter((p) => !p.dynamic);
+
+  let spans = [];       // 第一遍里每块的纵向范围，用来算"屏幕中线落在哪一块"
+  let halfH = 0;        // 一遍内容的高度；offset 在这个数上取模就是无缝循环
+  let scrollOffset = 0;
+  let scrollSpeed = Math.min(400, Math.max(0, Number(initialSpeed) || 160));
+  let scrollRaf = 0;
+  let lastFrameT = 0;
+  let paintedSpan = null;
+  let paintedKey = null;
+  let litRows = [];
+
+  function buildScrollTrack() {
+    if (!track) return;
+    const frag = document.createDocumentFragment();
+    // 两遍完全一样的内容。第一遍滚完时第二遍正好接在第一遍的位置上，
+    // offset 取模回到 0，画面上看不出接缝。
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (const plate of SCROLL_PLATES) {
+        const sec = el('section', 'cs-block');
+        sec.dataset.plate = plate.id;
+
+        const head = el('p', 'cs-head');
+        head.append(el('span', 'cs-hash', '# '), el('span', null, `${plate.id} · ${plate.source}`));
+
+        const ol = el('ol', 'cs-lines');
+        for (const [i, ln] of (plate.exhibit ?? plate.lines).entries()) {
+          const li = el('li', 'ln');
+          li.append(el('span', 'lno', String(i + 1).padStart(2, '0')));
+          const code = el('code');
+          code.innerHTML = highlightPlain(ln.code);
+          li.append(code);
+          ol.append(li);
+        }
+        sec.append(head, ol);
+        frag.append(sec);
+      }
+    }
+    track.replaceChildren(frag);
+    measureScroll();
+  }
+
+  /**
+   * 量一遍内容：先按"最长那一行刚好铺满屏宽"定字号，再量每块的上下边，
+   * 以及一遍的总高。
+   *
+   * 为什么用算的而不是写死字号：这块屏是竖的（1080 宽），横过来就是 1920 宽，
+   * 写死一个值总有一边不合适。按最长行反推字号，宽度用满、也不折行 ——
+   * 折行会让行高不齐，"中线落在哪一块"就算不准了。
+   */
+  function measureScroll() {
+    if (!track || !scrollBox) return;
+    const maxChars = Math.max(
+      1,
+      ...SCROLL_PLATES.flatMap((p) => (p.exhibit ?? p.lines).map((l) => l.code.length)),
+    );
+    const cs = getComputedStyle(track);
+    const padX = parseFloat(cs.paddingLeft || '0') + parseFloat(cs.paddingRight || '0');
+    const avail = Math.max(200, scrollBox.clientWidth - padX);
+    // 0.62 是等宽字每字符宽 / 字号；3.2em 是行号列与内边距的横向开销
+    const fit = avail / (maxChars * 0.62 + 3.2);
+    const size = Math.max(12, Math.min(36, Math.floor(fit)));
+    track.style.setProperty('--code-f', `${size}px`);
+
+    // 只取第一遍的四块；第二遍的坐标整体偏移 halfH，用取模就不用管
+    const blocks = [...track.children].slice(0, SCROLL_PLATES.length);
+    spans = blocks.map((b) => {
+      const plate = PLATES.find((p) => p.id === b.dataset.plate);
+      return {
+        id: b.dataset.plate,
+        top: b.offsetTop,
+        bottom: b.offsetTop + b.offsetHeight,
+        rows: [...b.querySelectorAll('li')],
+        lines: plate?.exhibit ?? plate?.lines ?? [],
+      };
+    });
+    halfH = Math.max(1, track.scrollHeight / 2);
+    paintedSpan = null;
+    paintedKey = null;
+  }
+
+  /**
+   * 高亮。
+   *
+   * 滚动位置的语义是"屏幕中线附近那一段代码正在解释当前这一帧"，
+   * 所以亮哪一行由**中线落在哪一块**决定，块内亮哪一行仍由真实状态决定
+   * （暂停 / 模式 / 目标与实际之差 / 视图状态）—— 滚动只是把段落推上来，
+   * 没有引入任何假信号。
+   */
+  function paintScrollHighlight(s) {
+    if (!exhibit || !spans.length || !s) return;
+    const mid = (scrollOffset + (scrollBox?.clientHeight || 0) / 2) % halfH;
+    const span = spans.find((x) => mid >= x.top && mid < x.bottom) ?? spans[0];
+    const key = litKeyForId(span.id, s);
+    if (span.id === paintedSpan && key === paintedKey) return;
+
+    for (const row of litRows) row.classList.remove('lit');
+    litRows = [];
+    paintedSpan = span.id;
+    paintedKey = key;
+    if (!key) return;
+    const idx = span.lines.findIndex((l) => l.key === key);
+    if (idx >= 0 && span.rows[idx]) {
+      span.rows[idx].classList.add('lit');
+      litRows.push(span.rows[idx]);
+    }
+  }
+
+  function startScroll() {
+    buildScrollTrack();
+    const step = (t) => {
+      const dt = lastFrameT ? Math.min(0.1, (t - lastFrameT) / 1000) : 0;
+      lastFrameT = t;
+      if (halfH > 1) {
+        scrollOffset = (scrollOffset + scrollSpeed * dt) % halfH;
+        track.style.transform = `translate3d(0, ${-scrollOffset.toFixed(2)}px, 0)`;
+        paintScrollHighlight(lastS);
+      }
+      scrollRaf = requestAnimationFrame(step);
+    };
+    scrollRaf = requestAnimationFrame(step);
   }
 
   function renderPlate(animate = false) {
@@ -487,6 +634,10 @@ export function createConsole(root, { joints, modeBar, onDrive, exhibit = false 
   }
 
   function syncCode(s) {
+    if (exhibit) {
+      paintScrollHighlight(s);
+      return;
+    }
     if (!PLATES[plateIndex]?.dynamic) {
       const key = litKeyFor(s);
       // key 为 null（没有该高亮的真实事件）时不能去 findIndex ——
@@ -646,12 +797,36 @@ export function createConsole(root, { joints, modeBar, onDrive, exhibit = false 
 
     panelEl,
 
+    /** 滚动状态的诊断读数（?diag=1 / 探针用） */
+    scrollStats: () => ({
+      spans: spans.length,
+      halfH: Math.round(halfH),
+      offset: Math.round(scrollOffset),
+      speed: scrollSpeed,
+      span: paintedSpan,
+      key: paintedKey,
+      lit: litRows.length,
+    }),
+
+    /** 滚动速度（px/s）。操作者面板上拖的那一条，实时生效。 */
+    setSpeed(v) {
+      const n = Number(v);
+      if (Number.isFinite(n)) scrollSpeed = Math.min(400, Math.max(0, n));
+    },
+
     start() {
-      // 展览默认停在标了 default 的那一块（插值），观众一进场就读到"它为什么会动"
-      if (exhibit) {
-        const d = PLATES.findIndex((p) => p.default);
-        if (d >= 0) plateIndex = d;
+      if (exhibit) {        // 字体到位后高度会变，重新量一遍，否则"中线落在哪一块"会算错
+        try {
+          document.fonts.ready.then(() => measureScroll());
+        } catch {
+          /* 没有 FontFaceSet 就算了 */
+        }
+        // 窗口尺寸变了（换屏 / 缩放）块高不变但可视高变了，中线跟着变
+        new ResizeObserver(() => measureScroll()).observe(scrollBox);
+        startScroll();
+        return;
       }
+      // 展览默认停在标了 default 的那一块（插值），观众一进场就读到"它为什么会动"
       // ?plate=0|1|2|3|4 直接钉住某一块，演示时不用等它自己轮
       const want = new URLSearchParams(location.search).get('plate');
       const i = Number(want);

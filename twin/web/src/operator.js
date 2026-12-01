@@ -26,6 +26,8 @@ const TONE_LABEL = {
   blue: '蓝 · 冷网格',
   dark: '炭灰',
   graphite: '石墨',
+  grid: '网格 · 三平面',
+  solid: '纯色 · 改版前',
 };
 
 function el(tag, cls, text) {
@@ -88,6 +90,7 @@ export function createOperator(host, { cfg, layout, onChange, onLayout }) {
   colors.append(
     select('左屏', 'twin', cfg.twin, FIELDS.twin.values, (v) => commit({ twin: v })),
     select('右屏', 'code', cfg.code, FIELDS.code.values, (v) => commit({ code: v })),
+    select('机身', 'body', cfg.body, FIELDS.body.values, (v) => commit({ body: v })),
     select('房间', 'backdrop', cfg.backdrop, FIELDS.backdrop.values, (v) =>
       commit({ backdrop: v }),
     ),
