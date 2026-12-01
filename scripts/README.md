@@ -26,10 +26,21 @@
 ```bat
 scripts\start_demo.cmd                          rem 默认：停住档，两块外接屏各一窗
 scripts\start_demo.cmd -Mode teleop             rem 直接进遥操
+scripts\start_demo.cmd -Exhibition              rem 两块屏全屏展览（屏上无调参入口）
 scripts\start_demo.cmd -SideBySide              rem 本机单屏：两个窗口并排
 scripts\start_demo.cmd -NoRobot -SideBySide     rem 不接机械臂，只演屏幕
 scripts\start_demo.cmd -ListScreens             rem 只看屏幕编号
 ```
+
+两块屏上打开的就是这两个地址（脚本跑完会打在清单里）：
+
+```
+数字层   http://127.0.0.1:8000/?view=twin&mode=exhibition
+代码层   http://127.0.0.1:8000/?view=code&mode=exhibition
+```
+
+去掉 `&mode=exhibition` 就是普通观众页（多了标题条，仍然没有操作者入口）；
+要调参数就再打开 `http://127.0.0.1:8000/?view=both`（单屏双栏操作台，右上角「外观」）。
 
 两块外接屏 + 一块本机屏时，脚本默认跳过主屏、把两块外接屏给观众：
 
@@ -55,6 +66,7 @@ scripts\start_demo.cmd -Swap                    rem 两块屏的视图对调
 | `-Mode` | `hold` | 起手档位：`hold` 停住 / `teleop` 遥操跟随 / `keyframes` 自动播预设动作 |
 | `-View` | `both` | 单窗时的视图：`both` 两块并排 / `twin` 只有数字层 / `code` 只有代码层 |
 | `-SideBySide` | 关 | 本机单屏：两个窗口各占半屏 |
+| `-Exhibition` | 关 | 展览模式：两个观众窗的 URL 各带 `mode=exhibition`，屏上不留调参入口 |
 | `-ScreenA` `-ScreenB` | 自动 | 指定屏幕编号（先 `-ListScreens`） |
 | `-Swap` | 关 | 两块屏上的视图对调 |
 | `-NoRobot` | 关 | 不起桥，后端用动作库当替身 |

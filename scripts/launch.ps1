@@ -302,6 +302,19 @@ if (Test-Tcp '127.0.0.1' $Port 15) {
 # ───────────────────────────────────────────────────────── 4 窗口
 
 $opened = @()
+
+# 两个观众窗的地址。窗口段与下面的清单都从这里取，避免两处拼得不一样。
+# 注意一律用 + 拼接，不要写成 "$base?view=twin"。
+# 变量名允许含 ?，双引号里 "$base?view=twin" 会被解析成变量 $base?view
+# （不存在）→ 拼出来是 "=twin"，Chrome 收到 --app==twin，表现就是弹两个空白页。
+$base = 'http://127.0.0.1:' + $Port + '/'
+# 展览模式给两块观众屏的 URL 各带一个 mode=exhibition。
+# 页面在展览模式下不建操作者入口、不显示标题条上的连接参数，
+# 也不会因为打开/刷新而改变后端的播放状态（观众窗只订阅）。
+$ex = if ($Exhibition) { '&mode=exhibition' } else { '' }
+$urlTwin = $base + '?view=twin' + $ex
+$urlCode = $base + '?view=code' + $ex
+
 if ($NoBrowser) {
   Write-Step 5 '跳过窗口（-NoBrowser）'
 } else {
@@ -320,11 +333,6 @@ if ($NoBrowser) {
     Start-Process -FilePath $Chrome -ArgumentList $a | Out-Null
   }
 
-  $base = "http://127.0.0.1:$Port/"
-  # 展览模式给两块观众屏的 URL 各带一个 mode=exhibition。
-  # 页面在展览模式下不建操作者入口、不显示标题条上的连接参数，
-  # 也不会因为打开/刷新而改变后端的播放状态（观众窗只订阅）。
-  $ex = if ($Exhibition) { '&mode=exhibition' } else { '' }
   $pA = Join-Path $Tmp 'chrome-twin'
   $pB = Join-Path $Tmp 'chrome-code'
 
@@ -334,8 +342,8 @@ if ($NoBrowser) {
     }
     $s = $screens[0].Bounds
     $halfW = [int]($s.Width / 2)
-    $leftUrl = "$base?view=twin$ex"
-    $rightUrl = "$base?view=code$ex"
+    $leftUrl = $urlTwin
+    $rightUrl = $urlCode
     if ($Swap) { $leftUrl, $rightUrl = $rightUrl, $leftUrl }
     Open-App $leftUrl $s.X $s.Y $halfW $s.Height $pA
     Start-Sleep -Milliseconds 600
@@ -345,8 +353,8 @@ if ($NoBrowser) {
   } elseif ($ScreenA -ge 0 -and $ScreenB -ge 0) {
     $sa = $screens[$ScreenA]
     $sb = $screens[$ScreenB]
-    $uA = "$base?view=twin$ex"
-    $uB = "$base?view=code$ex"
+    $uA = $urlTwin
+    $uB = $urlCode
     if ($Swap) { $uA, $uB = $uB, $uA }
     Open-App $uA $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
     Start-Sleep -Milliseconds 600
@@ -358,8 +366,8 @@ if ($NoBrowser) {
     $ext = @($screens | Where-Object { -not $_.Primary })
     if ($ext.Count -ge 2) {
       $sa = $ext[0]; $sb = $ext[1]
-      $uA = "$base?view=twin$ex"
-      $uB = "$base?view=code$ex"
+      $uA = $urlTwin
+      $uB = $urlCode
       if ($Swap) { $uA, $uB = $uB, $uA }
       Open-App $uA $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
       Start-Sleep -Milliseconds 600
@@ -371,9 +379,9 @@ if ($NoBrowser) {
       # 只有一块外接屏：主屏放代码，外接屏放数字层
       $sa = $ext[0]
       $sb = $screens[0]
-      Open-App ("$base?view=twin$ex") $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
+      Open-App $urlTwin $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
       Start-Sleep -Milliseconds 600
-      Open-App ("$base?view=code$ex") $sb.Bounds.X $sb.Bounds.Y $sb.Bounds.Width $sb.Bounds.Height $pB
+      Open-App $urlCode $sb.Bounds.X $sb.Bounds.Y $sb.Bounds.Width $sb.Bounds.Height $pB
       Write-Warn2 '只找到一块外接屏，代码那块放到了主屏上'
       $opened += 'twin@外接 code@主屏'
     }
@@ -389,6 +397,8 @@ $teleopText = if ($NoRobot) { '未起（-NoRobot）' } elseif ($teleopReady) { '
 Write-Host ("  桥      {0}" -f $bridgeText)
 Write-Host ("  遥操    {0}" -f $teleopText)
 Write-Host ("  后端    http://127.0.0.1:{0}/  数据源 {1}" -f $Port, $src)
+Write-Host ("  数字层  {0}" -f $urlTwin)
+Write-Host ("  代码层  {0}" -f $urlCode)
 Write-Host ("  窗口    {0}" -f ($(if ($opened.Count) { $opened -join '  ' } else { '未开' })))
 Write-Host ("  档位    {0}" -f $Mode)
 Write-Host ''
