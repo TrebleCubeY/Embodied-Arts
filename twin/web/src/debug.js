@@ -3,11 +3,8 @@
 
 import * as THREE from 'three';
 
-import { BG_HEX, showDiag } from './stage.js';
+import { backgroundRgb, showDiag } from './stage.js';
 import { countMeshes, readJointAngle } from './robot.js';
-
-// 直接按十六进制拆，不用 THREE.Color —— Color 会把 sRGB 转成线性工作空间，比不了
-const BG_RGB = [(BG_HEX >> 16) & 255, (BG_HEX >> 8) & 255, BG_HEX & 255];
 
 export function installDebug({ robot, renderer, scene, camera, framing, joints, urdf, block, controls, onJointChange, onOverride }) {
   const gl = renderer.getContext();
@@ -20,17 +17,19 @@ export function installDebug({ robot, renderer, scene, camera, framing, joints, 
     const buf = new Uint8Array(w * h * 4);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
 
+    // 背景色是配置的一部分（深灰 / 纸 / 纯黑），每次采样现读 —— 换 tone 之后
+    // 自检不该还在拿旧的底色判断谁算背景。
+    // 用 sRGB 字节而不是 THREE.Color：Color 内部是线性工作空间，比不了。
+    const [br, bg2, bb] = backgroundRgb();
+
     let hit = 0;
     let total = 0;
     for (let i = 0; i < buf.length; i += 4 * 17) {
       total += 1;
       const d =
-        Math.abs(buf[i] - BG_RGB[0]) +
-        Math.abs(buf[i + 1] - BG_RGB[1]) +
-        Math.abs(buf[i + 2] - BG_RGB[2]);
-      // 阈值 200：只把「深色的东西」算作非背景。
-      // 白底改版后背景里有淡网格（差约 100）和投影（差约 110），
-      // 旧阈值 24 会把它们也算进去，于是「摆关节后画面变了」这条被噪声稀释成 0.1pp。
+        Math.abs(buf[i] - br) + Math.abs(buf[i + 1] - bg2) + Math.abs(buf[i + 2] - bb);
+      // 阈值 200：只把「明显不是背景的东西」算作前景。地网被压到与背景差 100 上下，
+      // 淡网格和投影不会顶掉这条断言（网格材质上线后这条要重新量，别凭印象调）。
       if (d > 200) hit += 1;
     }
     return total ? hit / total : 0;

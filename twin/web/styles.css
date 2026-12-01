@@ -4,71 +4,66 @@
  * 两块各有自己的边框和标题条，中间隔开一段露出房间底色 —— 它们不是一个界面上的两栏，
  * 是同一个东西的两种表述。
  *
- * 配色只有一条规则：平时整块屏是单色的，只有数字层偏离实机时出现信号红。
- * 偏离时红出现在左边那块屏上，因为偏离就发生在它身上。颜色是读数，不是装饰。
+ * ── 2026-12 改版：先定"两块屏各自长什么样"，再谈配色
  *
- * ── 2026-11 改版：一白一黑
+ * 默认是展览那一套（V4）：两块屏同一个深灰底，机械臂由灰色横纵网格量出来，
+ * 代码一屏只有一段、等宽、留白足。改版前那套「白纸黑臂 + 黑底 VS Code」
+ * 没有删掉，它变成 classic 预设 —— 配色是可选项，不是被替换掉的东西。
  *
- * 左屏是**白纸上的黑色机械臂**，右屏是**黑底上的彩色代码**。这不是两种风格，
- * 是同一个东西的两次曝光：可见的那一半（实体/数字层）在亮处，不可见的那一半（代码）在暗处。
- * 房间是暗的，所以左边那块屏像一张被灯打亮的展板，右边那块屏像一块还没关掉的终端。
+ * 配色的唯一规则仍然是：**平时整块屏单色，只有数字层偏离实机时出现信号红**。
+ * 红强调（data-accent=red）是另一件事：它只点在代码的当前行细线和行号上，
+ * 和"偏离"不是同一个读法，所以默认关闭。
+ *
+ * 字号按屏而不是按窗口算：两台竖向屏（1080×1920）各开一个窗口，
+ * 竖屏的窄边是宽度，横屏的窄边是高度 —— 用 min(vw, vh) 才两边都成立。
  */
 
 :root {
   color-scheme: dark;
 
-  /* 房间：两块屏之间和四周露出来的底色。改了白屏之后它必须更暗，
-     否则白屏就不"亮"了 */
-  --bg: #08090b;
+  /* 房间：两块屏之间和四周露出来的底色 */
+  --bg: #0d0d0d;
+  --text: #ededed;
+  --muted: #aaaaaa;
+  --edge: #434343;
 
-  /* 左屏：纸。不是纯白 —— 纯白在投影和大屏上会刺眼，且丢掉"印刷品"的质感 */
-  --paper: #f3f1ec;
-  --paper-shade: #e9e6dd;
+  /* 默认两块屏都是深灰。tone 的具体值在下面按 body[data-*-tone] 覆盖 */
+  --stage: #181818;
+  --stage-head: #181818;
+  --surface: #181818;
+  --surface-head: #181818;
+  --surface-2: #1e1e1e;
+  --bezel: #363636;
 
-  /* 右屏：终端。比纯黑亮一点点，长时间看屏幕边缘不会发闷 */
-  --term: #0a0b0d;
-  --term-head: #101216;
-  --term-2: #15171b;
-  --term-rule: #23262b;
+  --ink: #ededed;
+  --ink-2: #b1b1b1;
+  --ink-3: #8a8a8a;
+  --ink-4: #5f5f5f;
 
-  /* VS Code Dark+ 的 token 色。代码层靠这套颜色立住"这是一段真代码"的可信度 */
-  --tk-txt: #c9ced6;
-  --tk-kw: #569cd6;
-  --tk-ctrl: #c586c0;
-  --tk-str: #ce9178;
-  --tk-num: #b5cea8;
-  --tk-fn: #dcdcaa;
-  --tk-type: #4ec9b0;
-  --tk-var: #9cdcfe;
-  --tk-com: #6a9955;
-  --tk-punc: #7c848f;
-
-  /* 两块屏各自的底色与标题条（左屏在 #screen-a 里被整体覆盖成纸色） */
-  --stage: #0e1114;
-  --stage-head: #131a1f;
-  --surface: #14181b;
-  --surface-head: #1a2024;
-  --surface-2: #1c2126;
-  /* 屏幕外框。比底色亮，屏才立得起来 */
-  --bezel: #323a3f;
-
-  /* 墨色。不是纯白，带一点暖，长时间看大屏不刺眼 */
-  --ink: #eceae5;
-  --ink-2: #b6bbc0;
-  --ink-3: #8a9096;
-  --ink-4: #5b6268;
-
-  --rule: #242a2e;
-  --rule-2: #2f363b;
+  --rule: #363636;
+  --rule-2: #454545;
 
   /* 唯一强调色。和场景里的方块同源（0xb8342a），只在偏离时出现 */
-  --signal: #b8342a;
+  --signal: #c0392f;
   --signal-lit: #e2604f;
 
-  /* 观众坐在几米外看大屏，字号整体偏大，跟着屏宽长 */
-  --u: clamp(13px, 0.55vw + 6px, 18px);
+  /* 3D 网格用的三色。three 通过 getComputedStyle 读这三个值，
+     所以配色只写在这一处 —— 不要在 JS 里再存一份。 */
+  --grid-bg: #181818;
+  --grid-face: #77797c;
+  --grid-line: #b6b6b6;
+  --grid-rim: #d0d0d0;
 
-  /* 标题用重衬线，全页只出现这一次；其余全是窄体无衬线 + 等宽数字 */
+  /* 代码层 */
+  --code-num: #d6d6d6;
+  --code-active: #303030;
+  --code-accent: #dedede;
+  --code-muted: #a7a7a7;
+
+  /* 观众坐在几米外看大屏，字号整体偏大。竖屏 1080×1920 时 min(vw,vh) 落在宽度上，
+     1920 宽的横屏落在高度上 —— 两边算出来差不多，这是这条写法的目的。 */
+  --u: clamp(14px, min(0.95vw, 0.72vh) + 6px, 22px);
+
   --font-display: "Source Han Serif SC Heavy", "Noto Serif SC", "Source Han Serif SC",
     "Noto Serif CJK SC", Sitka, Georgia, serif;
   --font-sans: "Bahnschrift", "Segoe UI Variable Text", "Segoe UI", "Noto Sans SC",
@@ -76,24 +71,56 @@
   --font-mono: "Cascadia Mono", "Cascadia Code", "JetBrains Mono", Consolas,
     ui-monospace, monospace;
 
-  --col-console: clamp(360px, 32vw, 620px);
+  /* 单屏双栏的版式参数，操作者面板可调 */
+  --seam: 16px;
+  --split: 0.5;
+  --left-yaw: 0deg;
+  --right-yaw: 0deg;
+  --pitch: 0deg;
+  --screen-scale: 1;
+
   --pad: clamp(12px, 1.1vw, 22px);
-  /* 两块屏之间的距离，也就是"房间"露出来的宽度 */
   --gap: clamp(10px, 1.15vw, 24px);
 
   /* 两条缓动：进出用 expo-out（收尾快），位移用 quart */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* ───────────────────────────────────────── 左屏的纸色作用域
+/* ───────────────────────────────────────── 房间底色 */
 
-   所有依赖 --ink / --rule / --stage 的规则都在这里自动翻成黑字白底，
-   不用逐条改。这是整块屏"变成白纸"的唯一开关。 */
+body[data-backdrop="dark"] { --bg: #0d0d0d; --text: #ededed; --muted: #aaa; --edge: #434343; }
+body[data-backdrop="light"] { --bg: #e9e9e9; --text: #242424; --muted: #565656; --edge: #989898; }
+body[data-backdrop="black"] { --bg: #070707; --text: #ededed; --muted: #8f8f8f; --edge: #383838; }
 
-#screen-a {
+/* ───────────────────────────────────────── 左屏的四个 tone
+
+   每个 tone 给的是同一组变量：底色、墨色阶梯、分隔线、以及 3D 的网格三色。
+   改一个 tone 就等于换一次曝光，不用碰任何规则体。 */
+
+body[data-twin-tone="charcoal"] #screen-a {
+  color-scheme: dark;
+  --stage: #181818;
+  --stage-head: #181818;
+  --ink: #eeeeee;
+  --ink-2: #b9b9b9;
+  --ink-3: #969696;
+  --ink-4: #6a6a6a;
+  --rule: #2e2e2e;
+  --rule-2: #3a3a3a;
+  --bezel: #363636;
+  --signal: #d8503f;
+  --signal-lit: #ef7565;
+  --grid-bg: #181818;
+  --grid-face: #77797c;
+  --grid-line: #b6b6b6;
+  --grid-rim: #d0d0d0;
+}
+
+body[data-twin-tone="paper"] #screen-a {
   color-scheme: light;
-  --stage: var(--paper);
-  --stage-head: var(--paper);
+  /* 纸。不是纯白 —— 纯白在投影和大屏上会刺眼，且丢掉印刷品的质感 */
+  --stage: #f3f1ec;
+  --stage-head: #f3f1ec;
   --ink: #16171a;
   --ink-2: #3a3c40;
   --ink-3: #6b6d70;
@@ -104,16 +131,104 @@
   /* 白底上红色要压深一点才立得住，否则会发飘 */
   --signal: #a82a1e;
   --signal-lit: #a82a1e;
+  --grid-bg: #fafafa;
+  --grid-face: #f7f7f7;
+  --grid-line: #626262;
+  --grid-rim: #555555;
 }
 
-/* 右屏的作用域：只覆盖基础面，字色沿用 body 的浅墨 */
-#screen-b {
-  --surface: var(--term);
-  --surface-head: var(--term-head);
-  --surface-2: var(--term-2);
-  --rule: var(--term-rule);
-  --rule-2: #2b2f35;
-  --bezel: #23262b;
+body[data-twin-tone="blue"] #screen-a {
+  color-scheme: dark;
+  --stage: #10151e;
+  --stage-head: #10151e;
+  --ink: #e8eef8;
+  --ink-2: #b6c3d6;
+  --ink-3: #8d9cb2;
+  --ink-4: #5d6a7d;
+  --rule: #26303d;
+  --rule-2: #455164;
+  --bezel: #455164;
+  --signal: #d8503f;
+  --signal-lit: #ef7565;
+  --grid-bg: #10151e;
+  --grid-face: #374759;
+  --grid-line: #8dbdf2;
+  --grid-rim: #b3d6ff;
+}
+
+body[data-twin-tone="wire"] #screen-a {
+  color-scheme: dark;
+  --stage: #131313;
+  --stage-head: #131313;
+  --ink: #eaeaea;
+  --ink-2: #b4b4b4;
+  --ink-3: #8e8e8e;
+  --ink-4: #636363;
+  --rule: #2a2a2a;
+  --rule-2: #3a3a3a;
+  --bezel: #3a3a3a;
+  --signal: #d8503f;
+  --signal-lit: #ef7565;
+  --grid-bg: #131313;
+  --grid-face: #77797c;
+  --grid-line: #d1d1d1;
+  --grid-rim: #e4e4e4;
+}
+
+/* ───────────────────────────────────────── 右屏的三个 tone */
+
+body[data-code-tone="dark"] #screen-b {
+  color-scheme: dark;
+  --surface: #181818;
+  --surface-head: #181818;
+  --surface-2: #1e1e1e;
+  --rule: #363636;
+  --rule-2: #4a4a4a;
+  --bezel: #363636;
+  --ink: #ededed;
+  --ink-2: #b1b1b1;
+  --ink-3: #8f8f8f;
+  --ink-4: #636363;
+  --code-num: #d6d6d6;
+  --code-active: #2f2f2f;
+  --code-accent: #dedede;
+  --code-muted: #a7a7a7;
+}
+
+body[data-code-tone="graphite"] #screen-b {
+  color-scheme: dark;
+  --surface: #282828;
+  --surface-head: #282828;
+  --surface-2: #313131;
+  --rule: #484848;
+  --rule-2: #565656;
+  --bezel: #484848;
+  --ink: #f0f0f0;
+  --ink-2: #c2c2c2;
+  --ink-3: #9c9c9c;
+  --ink-4: #6e6e6e;
+  --code-num: #d7d7d7;
+  --code-active: #3f3f3f;
+  --code-accent: #ededed;
+  --code-muted: #b8b8b8;
+}
+
+body[data-code-tone="paper"] #screen-b {
+  color-scheme: light;
+  --surface: #f6f3ee;
+  --surface-head: #f6f3ee;
+  --surface-2: #efeae3;
+  --rule: #d5cec4;
+  --rule-2: #c4bbae;
+  --bezel: #c4bbae;
+  --ink: #262321;
+  --ink-2: #4a443e;
+  --ink-3: #6d675f;
+  --ink-4: #9a938a;
+  --code-num: #38322e;
+  --code-active: #e8e1d8;
+  --code-accent: #5d5148;
+  --code-muted: #5e5851;
 }
 
 * { box-sizing: border-box; }
@@ -128,17 +243,15 @@ body {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   /* clip 而不是 hidden：hidden 仍然是**滚动容器**，代码块里那一下 scrollIntoView
-     会把 body 一起滚上去 —— 整页跟着错位。clip 不建立滚动容器，scrollIntoView
-     到它这里就停住了。满屏 grid 布局本来没有任何滚动需求。 */
+     会把 body 一起滚上去 —— 整页跟着错位。 */
   overflow: clip;
   background: var(--bg);
-  color: var(--ink);
+  color: var(--text);
   font-family: var(--font-sans);
 
   /* 字号阶梯必须定义在 body 上，不能定义在 :root ——
      自定义属性里的 var() 在「声明它的那个元素」上解析，:root 的 --t-sm 一旦
-     按 :root 的 --u 算成固定值，后面对 --u 的覆盖（单屏视图那一档）就再也影响不到字号。
-     这个坑原来一直在：单屏视图的 --u 是 15px，但正文一直按 13px 显示。 */
+     按 :root 的 --u 算成固定值，后面对 --u 的覆盖（单屏视图那一档）就再也影响不到字号。 */
   --t-xs: calc(var(--u) * 0.78);
   --t-sm: calc(var(--u) * 0.9);
   --t-md: var(--u);
@@ -149,9 +262,10 @@ body {
   font-kerning: normal;
   font-weight: 400;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 200ms linear;
 }
 
-:focus-visible { outline: 1px solid var(--ink-2); outline-offset: 2px; }
+:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
 
 /* ───────────────────────────────────────── 房间这一层 */
 
@@ -178,20 +292,20 @@ body {
   gap: 0.4em;
   font-size: var(--t-xs);
   letter-spacing: 0.12em;
-  color: var(--ink-3);
+  color: var(--muted);
   white-space: nowrap;
 }
 .bodies .body b {
   font-family: var(--font-mono);
   font-weight: 400;
-  color: var(--ink-4);
+  opacity: 0.6;
 }
 .bodies .body em {
   font-style: normal;
   font-size: 0.92em;
-  color: var(--ink-4);
+  opacity: 0.65;
 }
-.bodies .body.off { color: var(--ink-4); }
+.bodies .body.off { opacity: 0.5; }
 
 #masthead h1 {
   display: flex;
@@ -212,7 +326,7 @@ body {
   font-size: var(--t-xs);
   letter-spacing: 0.26em;
   text-transform: uppercase;
-  color: var(--ink-4);
+  color: var(--muted);
   white-space: nowrap;
 }
 
@@ -249,7 +363,7 @@ body {
 }
 .topline .tl.warn b {
   background: var(--ink);
-  color: var(--bg);
+  color: var(--surface);
   padding: 0 0.35em;
 }
 .dot {
@@ -265,23 +379,33 @@ body {
 
 #spread {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--gap) var(--col-console);
+  /* 左屏占比与中缝都由变量给：操作者面板上拖的就是这两个 */
+  grid-template-columns: minmax(0, calc((100% - var(--seam)) * var(--split))) minmax(0, 1fr);
+  column-gap: var(--seam);
   min-height: 0;
   padding: 0 var(--gap) var(--gap);
+  perspective: 1500px;
 }
 
-/* 只是间隔。不画任何东西 —— 空着才像两块分开的屏 */
-#seam { min-width: 0; }
+/* 间隔现在是 grid 的 column-gap，这个空 div 只为兼容旧结构 */
+#seam { display: none; }
 
 .screen {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   border: 1px solid var(--bezel);
   background: var(--stage);
+  transform: rotateX(var(--pitch)) rotateY(var(--left-yaw)) scale(var(--screen-scale));
+  transform-origin: center;
+  transition: transform 220ms var(--ease-out), background-color 200ms linear;
 }
-#screen-b { background: var(--surface); }
+#screen-b {
+  background: var(--surface);
+  transform: rotateX(var(--pitch)) rotateY(var(--right-yaw)) scale(var(--screen-scale));
+}
 
 /* 每块屏自己的标题条。左屏这条同时是模式读数出现的地方 */
 .screen-head {
@@ -299,8 +423,7 @@ body {
   color: var(--ink-3);
 }
 #screen-b .screen-head { background: var(--surface-head); }
-/* 标题条上除了英文副题之外都不许被压、不许换行 ——
-   挤到换行会让这一条变成两行，整块屏的顶边就歪了 */
+/* 标题条上除了英文副题之外都不许被压、不许换行 */
 .screen-head .no,
 .screen-head .name { flex: 0 0 auto; white-space: nowrap; }
 .screen-head .no {
@@ -327,10 +450,9 @@ body {
   min-height: 0;
 }
 
-/* 白屏上的印刷网点。极淡（0.055），远看是纸的质地，近看才看出点阵。
-   它盖在 3D 画面上，让「渲染出来的像」多一层印刷品的质感 ——
-   这是整块屏的底色，不是装饰：它把屏幕从「一个网页」拉回「一张印出来的东西」。 */
-#screen-a .screen-body::after {
+/* 纸上的印刷网点。只在 paper tone 出现 —— 深灰底上那层点阵读不出来，
+   反而把网格线糊掉。它盖在 3D 画面上，让「渲染出来的像」多一层印刷品的质感。 */
+body[data-twin-tone="paper"] #screen-a .screen-body::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -349,13 +471,12 @@ body {
 /* ───────────────────────────────────────── 左屏 · 数字层 */
 
 #viewport { position: absolute; inset: 0; }
-#viewport canvas { display: block; }
+#viewport canvas { display: block; width: 100%; height: 100%; }
 
 .crops i {
   position: absolute;
   width: calc(var(--u) * 0.85);
   height: calc(var(--u) * 0.85);
-  /* 白屏上这四道角标是整块屏唯一的「框」：像图纸的裁切标记，不用整圈描边 */
   border: 0 solid var(--bezel);
   opacity: 0.5;
 }
@@ -374,6 +495,38 @@ body {
   color: var(--ink-4);
   pointer-events: none;
 }
+
+/* 展签：左下角一行小字，只交代这是什么 */
+#plaque {
+  position: absolute;
+  left: calc(var(--pad) * 0.6 + var(--u) * 1.1);
+  bottom: calc(var(--pad) * 0.6 + var(--u) * 1.15);
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  pointer-events: none;
+}
+
+/* 失联：一句话，别给诊断 */
+#twin-lost {
+  position: absolute;
+  top: calc(var(--pad) * 1.1);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  margin: 0;
+  padding: 0.3em 0.9em;
+  border: 1px solid var(--rule-2);
+  background: color-mix(in srgb, var(--stage) 88%, transparent);
+  font-size: var(--t-xs);
+  letter-spacing: 0.14em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+#twin-lost[hidden] { display: none; }
 
 #loading {
   position: absolute;
@@ -401,15 +554,14 @@ body {
 #loading.err .spinner { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ───────────────────────────────────────── 右屏 · 代码层 */
+/* ───────────────────────────────────────── 右屏 · 代码层（操作台） */
 
 #console {
   display: flex;
   flex-direction: column;
   min-height: 0;
   /* 同上：必须是 clip。这里是"驱动块和关节角整块消失"的直接原因 ——
-     代码块滚到底之后 scrollIntoView 继续把 #console 往上滚，
-     顶部两块就出了可视区，而 #console 自己看不见滚动条。 */
+     代码块滚到底之后 scrollIntoView 继续把 #console 往上滚。 */
   overflow: clip;
   background: var(--surface);
 }
@@ -417,18 +569,12 @@ body {
 #console .block {
   display: flex;
   flex-direction: column;
-  /* 不许被压缩：flex 默认会按比例缩，事件一多前面几块就被压扁、文字叠到一起。
-     高度不够时应该只让 grow 的那一块（事件流）缩，并在它内部滚。 */
+  /* 不许被压缩：flex 默认会按比例缩，事件一多前面几块就被压扁、文字叠到一起。 */
   flex: 0 0 auto;
   padding: calc(var(--u) * 0.45) var(--pad) calc(var(--u) * 0.5);
   border-bottom: 1px solid var(--rule);
 }
 #console .block:last-child { border-bottom: 0; }
-/* 高度怎么分：驱动和关节角固定，代码块吃剩下的，事件有上限。
-   早先这里写的是 `min-height: 60vh`，在任何一块屏（?view=twin / ?view=code）
-   下都成立 —— 但窗口一矮、或者浏览器缩放到 110%，60vh 就把总高顶出去，
-   事件块被挤没、代码块被裁。现在只留一个"至少十行"的下限，
-   其余交给 flex 分配：总高永远等于容器高，溢出这件事从结构上消失。 */
 #console .block.sec-code { flex: 1 1 auto; min-height: calc(var(--u) * 10); overflow: hidden; }
 /* 事件给一个下限，但不许吃掉代码的空间：不增长、可收缩、封顶 24vh */
 #console .block.grow {
@@ -477,6 +623,8 @@ body {
   margin-left: auto;
 }
 .modebar .mw {
+  flex: 0 0 auto;
+  white-space: nowrap;
   font-size: var(--t-lg);
   font-weight: 600;
   letter-spacing: 0.1em;
@@ -510,8 +658,7 @@ body {
 /* 关节角 */
 
 /* 屏够宽就两列：六行单列要吃掉五分之一屏高，而这块屏的高度要留给代码。
-   用容器查询而不是媒体查询 —— 看的是 console 自己多宽，不是窗口多宽
-   （both 视图里窗口很宽但 console 只有 600）。 */
+   用容器查询而不是媒体查询 —— 看的是 console 自己多宽，不是窗口多宽。 */
 #console { container-type: inline-size; }
 .jgrid { display: grid; grid-template-columns: minmax(0, 1fr); }
 @container (min-width: 700px) {
@@ -526,7 +673,6 @@ body {
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) 5.4ch 5.4ch;
   align-items: center;
   gap: calc(var(--u) * 0.45);
-  /* 六行读数要挤在代码区之上：行距压到能读但不占地方 */
   padding: calc(var(--u) * 0.05) 0;
   line-height: 1.15;
 }
@@ -587,8 +733,7 @@ body {
   background: var(--ink);
 }
 
-/* 驱动档：代码层最上面那一格。三个按钮是唯一能让观众看见「谁在动」的开关。
-   选中态用墨色，不用信号红 —— 红只留给「数字层偏离实机」。 */
+/* 驱动档 */
 
 #console .block.drive { padding-bottom: calc(var(--u) * 0.45); }
 .drivebar {
@@ -620,24 +765,20 @@ body {
   color: var(--ink-4);
   font-variant-numeric: tabular-nums;
 }
-.dbtn:hover { color: var(--ink); border-color: var(--ink-4); background: rgba(255, 255, 255, 0.03); }
-.dbtn.on {
-  border-color: var(--ink-3);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--ink);
-}
+.dbtn:hover { color: var(--ink); border-color: var(--ink-4); }
+.dbtn.on { border-color: var(--ink-3); background: var(--surface-2); color: var(--ink); }
 .dbtn.on b { color: var(--ink-2); }
-/* 档位状态并进了 .block-head 的 em，不再单占一行 */
 .drive-state { color: var(--ink-3); }
 #console .block.drive.paused .drive-state { color: var(--ink); }
 
-/* 代码轮转 */
+/* 代码轮转 · 操作台 */
 
 .tabs {
   display: flex;
   gap: calc(var(--u) * 0.75);
   margin-bottom: calc(var(--u) * 0.4);
-}.tab {
+}
+.tab {
   padding: 0.15em 0;
   border: 0;
   border-bottom: 1px solid transparent;
@@ -651,10 +792,7 @@ body {
 .tab:hover { color: var(--ink-2); }
 .tab.on { border-bottom-color: var(--ink); color: var(--ink); }
 
-/* 代码块：像一块真的编辑器，上下边缘渐隐进黑里 —— 观众看到的是「一直有代码在跑」，
-   而不是「一个列表刚好有 5 行」。 */
 ol.code {
-  /* 列表在代码块里撑满：内容少时下面留黑是终端的样子，内容多时在块内滚 */
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
@@ -662,16 +800,13 @@ ol.code {
   padding: calc(var(--u) * 0.12) 0;
   overflow-y: auto;
   scrollbar-width: none;
-  /* 不要 scroll-behavior:smooth：代码行的滚动是一格一格的，
-     平滑滚动只会占住主线程、把 30Hz 的帧回调挤在后面 */
+  /* 不要 scroll-behavior:smooth：平滑滚动会占住主线程、把 30Hz 的帧回调挤在后面 */
   scroll-behavior: auto;
   list-style: none;
+  position: relative;
 }
-/* 内容装得下的时候不要渐隐：4 行代码的最后一行会被蒙掉一半。
-   渐隐用两层纯色渐变盖住，不用 mask-image —— mask 在软件渲染（无头自检）下
-   每次重绘都要把 540px 高的区域重新光栅化一遍，切块那一下能卡住主线程 300ms，
-   30Hz 的帧回调全堆在后面。伪元素是普通绘制，代价小一个数量级。 */
-ol.code { position: relative; }
+/* 内容装得下的时候不要渐隐。渐隐用两层纯色渐变盖住，不用 mask-image ——
+   mask 在软件渲染（无头自检）下每次重绘都要重新光栅化，能卡住主线程 300ms。 */
 ol.code.overflowing::before,
 ol.code.overflowing::after {
   content: "";
@@ -690,36 +825,28 @@ ol.code.overflowing::after {
   bottom: 0;
   background: linear-gradient(to top, var(--surface) 12%, transparent);
 }
-/* 盖住的最后一行要能滚出来 */
 ol.code.overflowing { padding-bottom: calc(var(--u) * 1.5); }
 ol.code::-webkit-scrollbar { display: none; }
 
-/* 换块：旧的往上抽走、淡出，新的从下面浮上来。这是「循环滚动」的手感来源 ——
-   切换之间没有硬切，像终端刷了一屏。 */
+/* 换块：旧的往上抽走、淡出，新的从下面浮上来 */
 ol.code.swap-out { animation: code-out 170ms ease-in both; }
 ol.code.swap-in { animation: code-in 340ms var(--ease-out) both; }
-@keyframes code-out {
-  to { opacity: 0; transform: translateY(-9px); }
-}
-@keyframes code-in {
-  from { opacity: 0; transform: translateY(11px); }
-  to { opacity: 1; transform: none; }
-}
+@keyframes code-out { to { opacity: 0; transform: translateY(-9px); } }
+@keyframes code-in { from { opacity: 0; transform: translateY(11px); } to { opacity: 1; transform: none; } }
 
 .code .ln {
   display: grid;
   grid-template-columns: 2.2em minmax(0, 1fr);
   gap: calc(var(--u) * 0.45);
-  /* 行距压到这里是为了让 18 行整块装进 60vh：装不下就得滚，一滚开头就没头了。 */
   padding: 0.06em 0.55em;
   border-left: 2px solid transparent;
-  transition: background 200ms linear, border-color 200ms linear;
+  /* 当前行不做过渡：它是一个 30Hz 数据驱动的指示器，慢半拍会让人以为
+     高亮"跟丢了"。而且 background/border-color 的 transition 在无头浏览器里
+     会把计算值停在起始值上（一直是 transparent），自检读到的全是错的。 */
 }
 .code .ln code,
 .code .lno {
   font-family: var(--font-mono);
-  /* 代码是观众要读的东西，不能比正文小 —— 三米外要看清 tick( 和 now 的区别。
-     行高 1.3：18 行要整块装进「60vh − 标题 − 说明」，装不下就得滚，一滚开头就没了。 */
   font-size: var(--t-md);
   line-height: 1.3;
   font-variant-ligatures: none;
@@ -727,28 +854,37 @@ ol.code.swap-in { animation: code-in 340ms var(--ease-out) both; }
 .code .ln code {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  color: var(--tk-txt);
+  color: var(--ink-2);
 }
-.code .lno { text-align: right; color: #343a42; }
+.code .lno { text-align: right; color: var(--ink-4); opacity: 0.55; }
 .code .ln.empty { grid-template-columns: minmax(0, 1fr); }
 .code .ln.empty code { color: var(--ink-4); }
 /* 当前行：左边一条亮线，底色只亮一档。它由真实状态驱动，不是定时器在跑 */
 .code .ln.lit {
-  border-left-color: var(--tk-kw);
-  background: rgba(255, 255, 255, 0.045);
+  border-left-color: var(--code-accent);
+  background: var(--code-active);
 }
-.code .ln.lit .lno { color: #6d757f; }
+.code .ln.lit .lno { color: var(--code-accent); opacity: 1; }
 
-/* VS Code Dark+ 的 token 色。极简分词器在 console.js，只认这九类 */
-.tk-kw { color: var(--tk-kw); }
-.tk-ctrl { color: var(--tk-ctrl); }
-.tk-str { color: var(--tk-str); }
-.tk-num { color: var(--tk-num); }
-.tk-fn { color: var(--tk-fn); }
-.tk-type { color: var(--tk-type); }
-.tk-var { color: var(--tk-var); }
-.tk-com { color: var(--tk-com); }
-.tk-punc { color: var(--tk-punc); }
+/* 操作台保留语法色（自己看）。展览用 .pk-* 那一套，见下 */
+.tk-kw { color: #569cd6; }
+.tk-ctrl { color: #c586c0; }
+.tk-str { color: #ce9178; }
+.tk-num { color: #b5cea8; }
+.tk-fn { color: #dcdcaa; }
+.tk-type { color: #4ec9b0; }
+.tk-var { color: #9cdcfe; }
+.tk-com { color: #6a9955; }
+.tk-punc { color: var(--ink-3); }
+/* 浅色 tone 下 VS Code 那套 token 色会发飘，压成两种墨色 */
+body[data-code-tone="paper"] .tk-kw,
+body[data-code-tone="paper"] .tk-ctrl,
+body[data-code-tone="paper"] .tk-str,
+body[data-code-tone="paper"] .tk-num,
+body[data-code-tone="paper"] .tk-fn,
+body[data-code-tone="paper"] .tk-type,
+body[data-code-tone="paper"] .tk-var { color: var(--ink-2); }
+body[data-code-tone="paper"] .tk-com { color: var(--ink-4); }
 
 /* 事件 */
 
@@ -761,7 +897,6 @@ ol.trace {
   list-style: none;
   font-family: var(--font-mono);
   font-size: var(--t-xs);
-  /* 顶边渐隐：自动跟到底时最上面那行会被切一半，渐掉比切一半好看 */
   mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
 }
@@ -868,12 +1003,247 @@ ol.trace {
 .panel button:disabled { border-color: var(--rule); color: var(--ink-4); cursor: default; }
 .panel .note { margin-top: calc(var(--u) * 0.5); font-size: var(--t-xs); line-height: 1.5; color: var(--ink-4); }
 
+/* ───────────────────────────────────────── 右屏 · 展览（一屏只有一段代码）
+
+   V4 的右侧就是这一屏：等宽字、留白足、一屏只读一段。
+   没有 tab、没有驱动档、没有关节尺 —— 那些在操作者入口。
+
+   字号这里按 vw/vh 双约束给：竖向屏 1080 宽时落在 2.2vw ≈ 24px，
+   一行 60 字符刚好不折；横屏时由 2.1vh 兜住，不会被顶到屏幕外面。 */
+
+#console.exhibit {
+  display: grid;
+  place-content: center;
+  padding: clamp(16px, 4vh, 64px) clamp(14px, 3.4vw, 64px);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+#console.exhibit .code-stage {
+  width: 100%;
+  min-width: 0;
+}
+
+#console.exhibit .plate-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9em;
+  margin: 0 0 clamp(10px, 2.2vh, 30px);
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 0.8);
+  letter-spacing: 0.18em;
+  color: var(--code-muted);
+}
+#console.exhibit .plate-tag {
+  /* 「代码节选」——引用的是整理过的片段，得标出来，不然像是整份源码 */
+  padding-bottom: 0.15em;
+  border-bottom: 1px solid currentColor;
+  white-space: nowrap;
+}
+#console.exhibit .plate-src {
+  overflow: hidden;
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.7;
+}
+
+#console.exhibit ol.code {
+  overflow: visible;
+  padding: 0;
+  /* 竖向屏 1080 宽时落在 2.7vw ≈ 29px：最长那一行 51 字符刚好不折，
+     再大一点就得换行，换行会把缩进结构的可读性整个破坏掉。 */
+  font-size: clamp(14px, min(2.7vw, 2.35vh), 38px);
+}
+#console.exhibit ol.code.overflowing::before,
+#console.exhibit ol.code.overflowing::after { content: none; }
+
+#console.exhibit .code .ln {
+  grid-template-columns: 1.9em minmax(0, 1fr);
+  gap: 0.6em;
+  padding: 0.12em 0.5em 0.12em 0.45em;
+  border-left: 2px solid transparent;
+}
+#console.exhibit .code .ln code,
+#console.exhibit .code .lno {
+  /* 展览的字号由 ol.code 给，行高留足 —— 一屏十行，读的是节奏不是密度 */
+  font-size: inherit;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#console.exhibit .code .ln code { color: var(--ink); }
+#console.exhibit .code .lno { color: var(--code-muted); opacity: 0.5; }
+
+/* 当前行：一条细线 + 一档底色。红强调打开时这条线才变红，
+   否则它只是"比周围亮一档" —— 红只点在代码上，不点满整块屏。 */
+#console.exhibit .code .ln.lit {
+  border-left-color: var(--code-accent);
+  background: var(--code-active);
+}
+#console.exhibit .code .ln.lit .lno { color: var(--code-accent); opacity: 1; }
+body[data-accent="red"] #console.exhibit .code .ln.lit { border-left-color: #c0392f; }
+body[data-accent="red"] #console.exhibit .code .ln.lit .lno { color: #c0392f; }
+
+/* 展览只留两档语法色：关键字与数字。九种颜色在三米外就是一片噪点 */
+#console.exhibit .pk-kw { color: var(--ink); font-weight: 600; }
+#console.exhibit .pk-num { color: var(--code-num); }
+#console.exhibit .pk-str { color: var(--code-num); }
+#console.exhibit .pk-com { color: var(--code-muted); font-style: italic; }
+
+#console.exhibit .plate-note {
+  margin: clamp(10px, 2.2vh, 28px) 0 0;
+  font-size: calc(var(--u) * 0.82);
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  color: var(--code-muted);
+  opacity: 0.85;
+  min-height: 1.6em;
+}
+
+/* 失联提示：展览屏上唯一允许出现的状态文字 */
+.link-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 1.2);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.28em 0.9em;
+  border: 1px solid var(--rule-2);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  letter-spacing: 0.14em;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.link-note[hidden] { display: none; }
+
+/* ───────────────────────────────────────── 操作者入口 */
+
+#operator {
+  position: fixed;
+  top: calc(var(--u) * 0.8);
+  right: calc(var(--u) * 0.8);
+  z-index: 40;
+  width: min(340px, 34vw);
+  max-height: calc(100vh - var(--u) * 1.6);
+  overflow: auto;
+  font-size: 12px;
+  color: var(--text);
+}
+#operator[hidden] { display: none; }
+
+.op {
+  border: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--bg) 94%, #fff 6%);
+  box-shadow: 0 10px 30px #0006;
+  backdrop-filter: blur(6px);
+}
+.op-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  list-style: none;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  border-bottom: 1px solid var(--edge);
+}
+.op-head::-webkit-details-marker { display: none; }
+.op-head::after {
+  content: "▾";
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted);
+  transition: transform 140ms var(--ease-out);
+}
+.op[open] .op-head::after { transform: rotate(180deg); }
+.op-head b { font-weight: 600; font-size: 12px; }
+.op-head em { font-style: normal; font-size: 10px; color: var(--muted); letter-spacing: 0.08em; }
+
+/* 面板展开时给画面让出右边那一条：遮住半块屏去调色是没法调的。
+   面板是 fixed，所以靠给 #spread 加 padding 让位，画面缩一点但不被盖。 */
+body:has(#operator .op[open]) #spread { padding-right: 372px; }
+/* 展览模式的内边距是 0，上面那条会被覆盖，所以单独再写一遍 */
+body[data-mode="exhibition"][data-op="1"]:has(#operator .op[open]) #spread {
+  padding-right: 372px;
+}
+
+.op-body { display: grid; gap: 10px; padding: 10px; }
+.op-sec { display: grid; gap: 6px; }
+.op-sec h3 {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  color: var(--muted);
+}
+
+.op-presets { display: flex; flex-wrap: wrap; gap: 5px; }
+.op-pbtn,
+.op-btn {
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  background: transparent;
+  color: var(--text);
+  font: 11px "Bahnschrift", system-ui, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.op-pbtn:hover,
+.op-btn:hover { border-color: var(--text); }
+.op-pbtn.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+.op-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.op-field { display: grid; gap: 3px; font-size: 10px; color: var(--muted); }
+.op-field select {
+  width: 100%;
+  padding: 3px 5px;
+  border: 1px solid var(--edge);
+  background: var(--bg);
+  color: var(--text);
+  font: 11px "Bahnschrift", system-ui, sans-serif;
+}
+
+.op-scene { display: grid; gap: 4px; }
+.op-range {
+  display: grid;
+  grid-template-columns: 64px 1fr 46px;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.op-range input { width: 100%; margin: 0; accent-color: var(--muted); }
+.op-range output { font: 10px "Cascadia Mono", monospace; color: var(--text); text-align: right; }
+
+.op-toggles { display: flex; flex-wrap: wrap; gap: 10px; }
+.op-check { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text); }
+.op-check input { accent-color: var(--muted); margin: 0; }
+
+.op-files { display: grid; gap: 6px; }
+.op-row { display: flex; gap: 5px; flex-wrap: wrap; }
+.op-name {
+  flex: 1 1 90px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--edge);
+  background: var(--bg);
+  color: var(--text);
+  font: 11px "Bahnschrift", system-ui, sans-serif;
+}
+.op-file { max-width: 130px; font-size: 10px; color: var(--muted); }
+.op-note { margin: 0; min-height: 1.4em; font-size: 10px; color: var(--muted); letter-spacing: 0.04em; }
+
 /* 自检诊断块，?diag=1 才出现 */
 
 #diag {
   position: fixed;
   left: var(--pad);
   bottom: var(--pad);
+  z-index: 50;
   margin: 0;
   max-width: 44vw;
   max-height: 42vh;
@@ -887,32 +1257,10 @@ ol.trace {
 }
 #diag[hidden] { display: none; }
 
-/* 窄屏：两个体上下摞起来，功能一个不减 */
-
-@media (max-width: 900px) {
-  body { grid-template-rows: auto auto; overflow: auto; }
-  #masthead { flex-wrap: wrap; gap: calc(var(--u) * 0.6); }
-  #masthead h1 .en { display: none; }
-  /* 竖着摆的时候两块屏还是两块屏，只是摞起来，中间的间隔照留 */
-  #spread {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 52vh var(--gap) auto;
-  }
-  #console { min-height: 40vh; }
-  .screen-head .en { display: none; }
-  .modebar .meter { width: calc(var(--u) * 4); }
-  ol.trace { max-height: 32vh; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
-}
-
 /* ───────────────────────────────────────── 左屏 · 关节角菜单（单击展开）
 
    观众看的是像，够不到右屏那张表。这块菜单就长在数字层自己身上：
-   点一下展开，六个关节的当前角度都在，滑块可以拨 —— 拨了就是接管，
-   和代码层那个抽屉走同一套逻辑（createJointPanel）。 */
+   点一下展开，六个关节的当前角度都在，滑块可以拨 —— 拨了就是接管。 */
 
 .angle-menu {
   position: absolute;
@@ -922,78 +1270,145 @@ ol.trace {
   width: clamp(212px, 21vw, 320px);
   padding: 0;
   border: 1px solid var(--bezel);
-  background: rgba(243, 241, 236, 0.95);
-  box-shadow: 0 calc(var(--u) * 0.4) calc(var(--u) * 1.4) rgba(22, 19, 14, 0.12);
+  background: color-mix(in srgb, var(--stage) 94%, transparent);
+  box-shadow: 0 calc(var(--u) * 0.4) calc(var(--u) * 1.4) rgba(0, 0, 0, 0.22);
   backdrop-filter: blur(3px);
 }
-/* 收起来时只占一个字宽的胶囊，不挡画面 */
 .angle-menu[data-open="0"] { width: auto; min-width: 7.5em; }
 .angle-menu .drawer-head { padding: calc(var(--u) * 0.55) calc(var(--u) * 0.8); }
 .angle-menu .drawer-body { padding: 0 calc(var(--u) * 0.8) calc(var(--u) * 0.7); }
 .angle-menu .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 4.8ch; }
-/* 菜单窄，中文名 + 滑块 + 数值就够，不要两行标签 */
 .angle-menu .row > .lab .hint { display: none; }
-/* 白色卡片里的按钮要有能看见的边 */
-.angle-menu button {
-  border-color: var(--rule-2);
-  color: var(--ink-2);
-}
+.angle-menu button { border-color: var(--rule-2); color: var(--ink-2); }
 .angle-menu .note { color: var(--ink-4); }
-
-/* 展签：左下角一行小字，只交代这是什么。像美术馆墙上那张牌 */
-#plaque {
-  position: absolute;
-  left: calc(var(--pad) * 0.6 + var(--u) * 1.1);
-  bottom: calc(var(--pad) * 0.6 + var(--u) * 1.15);
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--t-xs);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--ink-4);
-  pointer-events: none;
-}
 
 /* ───────────────────────────────────────── 单屏视图（一块屏一个窗口）
 
-   演示时两块外接屏各开一个窗口：?view=twin 与 ?view=code。整页只剩一块屏，
-   原来按整页视口宽算的字号会明显偏小（三米外读不到），所以这里单独标一档。 */
+   演示时两台竖向显示器各开一个窗口：?view=twin 与 ?view=code。
+   整页只剩一块屏，字号要按"这块屏有多大"重算 —— 竖屏 1080×1920 的窄边是宽度，
+   横屏 1920×1080 的窄边是高度，所以用 min(1.9vw, 1.05vh)。 */
 
 body[data-view="twin"],
 body[data-view="code"] {
-  --u: clamp(15px, 0.95vw + 6px, 26px);
-  --pad: clamp(18px, 1.6vw, 34px);
-  --gap: clamp(14px, 1.6vw, 30px);
-  /* 窄屏那条 @media 把 body 改回了 overflow: auto（双屏上下摞时确实要能滚）。
-     单屏视图没有可滚的东西，必须压回 clip，否则代码块里那一下 scrollIntoView
-     又能把整页滚走。 */
+  --u: clamp(16px, min(1.9vw, 1.05vh), 32px);
+  --pad: clamp(18px, 1.9vw, 40px);
+  --gap: clamp(12px, 1.4vw, 26px);
+  /* 窄屏那条 @media 把 body 改回了 overflow: auto。单屏视图没有可滚的东西，
+     必须压回 clip，否则代码块里那一下 scrollIntoView 又能把整页滚走。 */
   overflow: clip;
 }
 
-/* 同一条 @media 还把 body 的行模板写成 `auto auto`。单屏视图要压回来：
-   twin 是「标题 + 铺满」，code 没有标题、直接铺满（那条在文件末尾）。 */
 body[data-view="twin"] { grid-template-rows: auto minmax(0, 1fr); }
 
 body[data-view="twin"] #spread,
 body[data-view="code"] #spread {
   grid-template-columns: minmax(0, 1fr);
-  /* rows 也必须覆盖：窄屏那条 @media 给 #spread 写的是 `52vh / gap / auto`，
-     那是给双屏上下摞用的。单屏视图只剩一块屏，落在那 52vh 里 —— 窗口一窄，
-     代码屏就只有半个屏高，下面全是空白。 */
   grid-template-rows: minmax(0, 1fr);
+  column-gap: 0;
   padding: 0 var(--gap) var(--gap);
 }
 
-/* 另一块屏不参与布局，也不该占着一个空格子 */
+/* 另一块屏不参与布局 */
 body[data-view="twin"] #screen-b,
-body[data-view="code"] #screen-a,
-body[data-view="twin"] #seam,
-body[data-view="code"] #seam { display: none; }
+body[data-view="code"] #screen-a { display: none; }
+/* 单屏视图不做倾斜：这块屏是贴着显示器全屏的，转一下只会露出桌面 */
+body[data-view="twin"] .screen,
+body[data-view="code"] .screen { transform: none; }
 
 /* 作品名只在数字层那块屏上出现一次；代码屏从标题条开始 */
 body[data-view="code"] #masthead { display: none; }
 body[data-view="code"] .screen-head .en { display: none; }
-/* 标题没了，body 的 grid 就只剩一块屏 —— 但行模板还写着两行（auto + 1fr），
-   auto 那一行会被 #spread 的内容撑起来、下面空一格。所以这里改成单行。 */
 body[data-view="code"] { grid-template-rows: minmax(0, 1fr); }
 
+/* ───────────────────────────────────────── 展览模式
+
+   两块屏各自全屏：没有页头、没有边框、没有内边距，屏上只留看的东西。
+   操作者入口、诊断块、提示、关节菜单、标题条上的连接参数一并消失 ——
+   **不是 visibility 隐藏，是根本不参与布局**（鼠标经过也不会浮出来）。 */
+
+body[data-mode="exhibition"] #masthead,
+body[data-mode="exhibition"]:not([data-op="1"]) #operator,
+body[data-mode="exhibition"] #diag,
+body[data-mode="exhibition"] #hint,
+body[data-mode="exhibition"] #plaque,
+body[data-mode="exhibition"] .crops,
+body[data-mode="exhibition"] #angle-menu,
+body[data-mode="exhibition"] #topline,
+body[data-mode="exhibition"] #screen-b .screen-head {
+  display: none !important;
+}
+
+body[data-mode="exhibition"] #spread {
+  padding: 0;
+  --seam: 0px;
+  column-gap: 0;
+  perspective: none;
+}
+
+body[data-mode="exhibition"] .screen {
+  border: 0;
+  transform: none;
+}
+
+/* 展览没有边框，"整块屏勾红"就没了落点。这里改成四条内描边：
+   偏离时左屏四周起一道 3px 的红，远看像这块屏在报警，近看仍不占画面。 */
+body[data-mode="exhibition"] .screen.deviating {
+  box-shadow: inset 0 0 0 3px var(--signal);
+}
+
+/* 数字层保留模式读数：偏离是作品的核心行为，观众得能看见这次偏离。
+   它浮在画面上，不占高度、不画底色。 */
+body[data-mode="exhibition"] #screen-a .screen-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  height: auto;
+  padding: calc(var(--u) * 1.1) calc(var(--u) * 1.6);
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+body[data-mode="exhibition"] #screen-a .screen-head .no,
+body[data-mode="exhibition"] #screen-a .screen-head .name,
+body[data-mode="exhibition"] #screen-a .screen-head .en { display: none; }
+body[data-mode="exhibition"] .modebar .meter { display: none; }
+body[data-mode="exhibition"] .modebar .mw {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-size: var(--t-sm);
+  letter-spacing: 0.3em;
+  color: var(--ink-3);
+}
+body[data-mode="exhibition"] .modebar.off .mw { color: var(--signal-lit); }
+
+/* 展览时两块屏各自满屏，纵向也吃满 */
+body[data-mode="exhibition"] { grid-template-rows: minmax(0, 1fr); }
+body[data-mode="exhibition"] #console.exhibit {
+  padding: clamp(20px, 7vh, 90px) clamp(18px, 5.5vw, 96px);
+}
+
+/* ───────────────────────────────────────── 窄屏 / 竖屏兜底 */
+
+@media (max-width: 900px) {
+  /* 双屏并排在一台窄机器上时上下摞起来，功能一个不减 */
+  body[data-view="both"] { grid-template-rows: auto auto; overflow: auto; }
+  body[data-view="both"] #masthead { flex-wrap: wrap; gap: calc(var(--u) * 0.6); }
+  body[data-view="both"] #masthead h1 .en { display: none; }
+  body[data-view="both"] #spread {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 52vh var(--gap) auto;
+    row-gap: 0;
+  }
+  body[data-view="both"] #console { min-height: 40vh; }
+  .screen-head .en { display: none; }
+  .modebar .meter { width: calc(var(--u) * 4); }
+  ol.trace { max-height: 32vh; }
+  /* 操作者面板在窄屏上占满一行，别挡住画面 */
+  #operator { width: min(320px, 88vw); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

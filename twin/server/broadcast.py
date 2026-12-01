@@ -171,9 +171,13 @@ class Broadcaster:
             return
         kind = msg["type"]
         if kind == "hello":
-            # 页面连上时会上报它期望的状态（默认 running）。
-            # 不然"暂停之后刷新页面"会看起来像坏了。
-            self.set_paused(msg.get("expect") == "paused")
+            # 只有**显式**声明了期望状态才动播放时钟。
+            # 早先这里是 `set_paused(msg.get("expect") == "paused")` —— 不带 expect
+            # 的 hello 会把 paused 算成 False，也就是"打开或刷新任何一块观众屏
+            # 都会解除暂停"。展览现场不能有这个副作用：观众屏只订阅。
+            expect = msg.get("expect")
+            if expect in ("running", "paused"):
+                self.set_paused(expect == "paused")
         elif kind == "pause":
             self.set_paused(True)
             self._forward(msg)

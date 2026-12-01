@@ -3,15 +3,12 @@
 // 这里的每一行都对应 twin/ 里真实存在的变量或调用点，改名要同步这里 ——
 // 代码层是观众用来对齐现实的锚点，编出来的代码会让整块屏失去意义。
 //
-// 2026-11 改版：**每块都补成了完整的函数体**（docstring、空行、缩进、多行实参），
-// 不再是四五行的骨架 —— 四五行的东西挂在两块屏的其中一块上，远看就是一屏黑里飘着几行字。
-//
-// 补出来的行不是瞎编：签名、变量名、结构照抄 twin/ 里的实现，只是把分散在几个文件里的
-// 段落收拢到一处，让观众能一次读完"这一帧到底发生了什么"。少数几行按展示需要重排
-// （比如把 pack_frame 的实参展开成多行），但调用本身是真的。
-//
-// **每块控制在 18–20 行**：代码区高度大约能放 18 行（60vh / 行高 29px），
-// 再多就得滚动，而滚动会把开头顶出视野 —— 观众看到的是一屏没头没尾的代码。
+// 两种读数：
+//   `lines`   调试用完整函数体（18–20 行，带 docstring / 空行 / 缩进）。
+//             只在操作者入口（both 视图 / ?op=1）出现。
+//   `exhibit` 展览用精简段（10–12 行）。一屏只有这一块，等宽字、留白足，
+//             观众站在正常距离能读清。**内容不是另编的**，是从 `lines` 里
+//             剪出与当前动作真正相关的那几行：采样、插值、或本次动作的关键帧。
 //
 // 每行带一个 key，高亮规则在 console.js。规则只用真实状态
 // （暂停、模式、目标与实际之差、视图状态），不引入定时器或随机数。
@@ -22,6 +19,20 @@ export const PLATES = [
     id: 'pipeline',
     title: '通路',
     source: 'twin/server/main.py',
+    exhibit: [
+      { key: null, code: 'async def run(src, sched, clock, cast):' },
+      { key: null, code: '    """一帧：取时刻 → 取姿态 → 算目标 → 发出去。"""' },
+      { key: null, code: '    while True:' },
+      { key: 'clock', code: '        playhead = clock.tick(now)' },
+      { key: 'sample', code: '        raw = src.sample(playhead)' },
+      { key: null, code: '        actual = calib.apply(raw)' },
+      { key: 'schedule', code: '        target, mode, blend = sched.step(actual)' },
+      { key: null, code: '        frame = protocol.pack_frame(' },
+      { key: null, code: '            t=playhead, seq=seq, actual=actual,' },
+      { key: null, code: '            target=target, mode=mode, blend=blend,' },
+      { key: null, code: '        )' },
+      { key: 'broadcast', code: '        await cast.broadcast(frame)' },
+    ],
     lines: [
       { key: null, code: 'async def run(src, sched, clock, cast, hz=30.0):' },
       { key: null, code: '    """一帧：取时刻 → 取姿态 → 算目标 → 发出去。"""' },
@@ -55,6 +66,22 @@ export const PLATES = [
     id: 'render',
     title: '渲染',
     source: 'twin/web/src/main.js',
+    // 默认停在发展览的那一块：插值是"它为什么会动"最直接的一段
+    default: true,
+    exhibit: [
+      { key: null, code: 'const INTERP_LAMBDA = 15' },
+      { key: null, code: '' },
+      { key: null, code: 'function tick(dt) {' },
+      { key: 'decode', code: '  frame = decodeStateFrame(buf)' },
+      { key: 'view', code: '  view = FOLLOW | OVERRIDE | FROZEN' },
+      { key: null, code: '  if (view !== FOLLOW) return render()' },
+      { key: 'interp', code: '  k = 1 - Math.exp(-INTERP_LAMBDA * dt)' },
+      { key: null, code: '  for (const name of JOINT_ORDER) {' },
+      { key: null, code: '    const cur = readJointAngle(robot.joints[name])' },
+      { key: 'follow', code: '    joint.setJointValue(cur + (target - cur) * k)' },
+      { key: null, code: '  }' },
+      { key: null, code: '  renderer.render(scene, camera)' },
+    ],
     lines: [
       { key: null, code: 'const INTERP_LAMBDA = 15' },
       { key: null, code: '' },
@@ -84,6 +111,19 @@ export const PLATES = [
     id: 'schedule',
     title: '调度',
     source: 'twin/server/pipeline.py',
+    exhibit: [
+      { key: null, code: 'class ModeScheduler:' },
+      { key: null, code: '    """跟随 / 反向 / 无关运动 + 过渡插值。"""' },
+      { key: null, code: '' },
+      { key: null, code: '    def step(self, actual):' },
+      { key: null, code: '        if self.mode == config.MODE_FOLLOW:' },
+      { key: null, code: '            return list(actual), config.MODE_FOLLOW, 255' },
+      { key: null, code: '' },
+      { key: null, code: '        # 反向在限位区间内做反射，天然不越界；夹爪不参与' },
+      { key: null, code: '        lo, hi = config.JOINT_LIMITS_DEG[:5]' },
+      { key: null, code: '        mirrored = [lo[i] + hi[i] - q for i, q in enumerate(actual[:5])]' },
+      { key: null, code: '        return [*mirrored, actual[5]], config.MODE_MIRROR, self.blend' },
+    ],
     lines: [
       { key: null, code: 'class ModeScheduler:' },
       { key: null, code: '    """跟随 / 反向 / 无关运动 + 过渡插值。"""' },
@@ -109,6 +149,22 @@ export const PLATES = [
     id: 'protocol',
     title: '协议',
     source: 'twin/server/protocol.py',
+    exhibit: [
+      { key: null, code: 'import struct' },
+      { key: null, code: '' },
+      { key: null, code: 'FRAME_SIZE = 68' },
+      { key: null, code: '_FRAME = struct.Struct("<dI6f6fBB2xf")' },
+      { key: null, code: 'assert _FRAME.size == FRAME_SIZE' },
+      { key: null, code: '' },
+      { key: null, code: 'def pack_frame(*, t, seq, actual, target, mode, blend, grip):' },
+      { key: null, code: '    return _FRAME.pack(' },
+      { key: null, code: '        float(t), int(seq) & 0xFFFFFFFF,' },
+      { key: null, code: '        *[float(v) for v in actual],' },
+      { key: null, code: '        *[float(v) for v in target],' },
+      { key: null, code: '        int(mode) & 0xFF, int(blend) & 0xFF,' },
+      { key: null, code: '        float(grip),' },
+      { key: null, code: '    )' },
+    ],
     lines: [
       { key: null, code: 'import struct' },
       { key: null, code: '' },
@@ -134,30 +190,45 @@ export const PLATES = [
   },
 ];
 
-/** 把后端给的关键帧数组格式化成面板里的行。缺字段就返回空数组，由 console 兜底。 */
-export function motionLines(poses) {
+/** 展览时一屏只放得下这么多行关键帧（外加源码外壳） */
+export const EXHIBIT_POSES = 8;
+
+/** 把后端给的关键帧数组格式化成面板里的行。缺字段就返回空数组，由 console 兜底。
+ *
+ * compact 是给展览用的：把 `Pose(move=…, hold=…, joints=[…])` 收成
+ * `Pose(0.8, 0.1, [0, 0, …])` —— 位置参数顺序与 motions/*.json 的字段顺序一致。
+ * 不收的话一行 78 个字符，在竖屏上必然折行，折行之后行号与视觉行对不上，
+ * 高亮会盖住"两行"，读起来像排版坏了。
+ */
+export function motionLines(poses, limit = Infinity, { compact = false } = {}) {
   if (!Array.isArray(poses) || !poses.length) return [];
-  return poses.map((p, i) => {
+  return poses.slice(0, limit).map((p, i) => {
     const joints = Array.isArray(p.joints) ? p.joints : [];
+    const body = compact
+      ? `Pose(${fmt1(p.move)}, ${fmt1(p.hold)}, [${joints.map(fmtInt).join(', ')}]),`
+      : `Pose(move=${fmt(p.move)}, hold=${fmt(p.hold)}, joints=[${joints.map(fmt).join(', ')}]),`;
     return {
       key: `pose-${i}`,
-      // 一行就是一个 Pose(...)，字段名照抄 motions/*.json
-      code: `    Pose(move=${fmt(p.move)}, hold=${fmt(p.hold)}, joints=[${joints.map(fmt).join(', ')}]),`,
+      // 字段名照抄 motions/*.json（紧凑写法是位置参数，顺序相同）
+      code: `    ${body}`,
       index: i,
     };
   });
 }
 
 /** 动作块的外壳：把关键帧包成一段能读的源码，而不是孤零零十几行数字 */
-export function motionShell(title, poseCount) {
+export function motionShell(title, poseCount, total = poseCount) {
   return {
     head: [
       { key: null, code: `title = ${JSON.stringify(title ?? '未命名')}` },
-      { key: null, code: `loop  = True   # ${poseCount} 个关键帧，首尾同姿态` },
+      { key: null, code: `loop  = True   # ${total} 个关键帧，首尾同姿态` },
       { key: null, code: '' },
       { key: null, code: 'poses = [' },
     ],
-    tail: [{ key: null, code: ']' }],
+    tail: [
+      { key: null, code: poseCount < total ? `    ...  # 其余 ${total - poseCount} 帧` : ']' },
+      ...(poseCount < total ? [{ key: null, code: ']' }] : []),
+    ],
   };
 }
 
@@ -165,4 +236,20 @@ function fmt(n) {
   const v = Number(n);
   if (!Number.isFinite(v)) return '?';
   return (Math.round(v * 10) / 10).toFixed(1);
+}
+
+/** 一位小数，但整数就不带 `.0`（紧凑写法用） */
+function fmt1(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '?';
+  const r = Math.round(v * 10) / 10;
+  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
+/** 关节角取整（紧凑写法用）—— 关键帧本身就是一位小数或整数 */
+function fmtInt(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '?';
+  const r = Math.round(v);
+  return String(r === 0 ? 0 : r);
 }

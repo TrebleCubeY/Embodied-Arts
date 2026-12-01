@@ -8,7 +8,7 @@ import { decodeStateFrame } from './frame.js';
 
 const BACKOFF_MS = [300, 600, 1200, 2400, 4800, 8000];
 
-export function createLink({ url, onFrame, onEvent, onState } = {}) {
+export function createLink({ url, onFrame, onEvent, onState, role = 'operator' } = {}) {
   const stats = {
     state: 'idle', // idle | connecting | open | reconnecting | stopped
     bootId: null,
@@ -58,9 +58,13 @@ export function createLink({ url, onFrame, onEvent, onState } = {}) {
       attempt = 0;
       stats.error = null;
       setState('open');
-      // 连上时上报期望状态（默认 running）。不这么做，"暂停之后刷新页面"
-      // 会看起来像坏了 —— 后端还是暂停的，页面却以为在正常播。
-      send({ type: 'hello', expect: 'running' });
+      // 连上时上报身份。**观众页只订阅**：它绝不带 expect —— 打开或刷新一块
+      // 观众屏不该改变正在运行的播放状态（这是展览现场的硬要求：有人碰一下
+      // 显示器、浏览器崩了自动重开，节目不能跟着停或跟着走）。
+      // 操作台才带 expect:'running'，因为那台机器是人在操作的，
+      // "暂停之后刷新"要看起来像没坏。
+      if (role === 'viewer') send({ type: 'hello', role: 'viewer' });
+      else send({ type: 'hello', expect: 'running', role: 'operator' });
     };
 
     ws.onmessage = (ev) => {

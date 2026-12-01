@@ -9,22 +9,33 @@ import {
   DRIVE_LABELS,
   defaultStateUrl,
 } from './frame.js';
-import { RED_BLOCK, createStage, addGround, addRedBlock, showPanel, isSelftest } from './stage.js';
+import {
+  RED_BLOCK,
+  createStage,
+  addGround,
+  addRedBlock,
+  updateGround,
+  showPanel,
+  isSelftest,
+} from './stage.js';
 import { createBlockRig, jawOpeningMm } from './block.js';
 import {
   loadRobot,
   listJoints,
   readJointAngle,
   tuneMaterials,
+  updateGridMaterial,
   groundModel,
   frameCamera,
 } from './robot.js';
 import { attachControls } from './controls.js';
 import { createJointPanel } from './joint-panel.js';
 import { createLink } from './net.js';
-import { createViewState, FOLLOW, VIEW_STATE_LABEL } from './view-state.js';
+import { createViewState, FOLLOW, FROZEN, VIEW_STATE_LABEL } from './view-state.js';
 import { createConsole, createTopline, createModeBar } from './console.js';
 import { installDebug } from './debug.js';
+import { readConfig, applyConfig, readGridColors, PRESETS } from './appearance.js';
+import { createOperator } from './operator.js';
 
 const URDF_URL = './models/so101/so101_new_calib.urdf';
 
@@ -36,14 +47,37 @@ const INTERP_LAMBDA = 15;
 const MOVING_DEG = 0.5;
 
 // 视图：一块屏一个窗口。
-//   both  两块屏并排（默认；单机兜底与自检用这个）
+//   both  两块屏并排（默认；单机兜底、操作台与自检用这个）
 //   twin  只有数字层，铺满一屏
 //   code  只有代码层，铺满一屏（**不建 3D**，省一个 WebGL 上下文）
+//
+// 再加两个正交的开关：
+//   ?mode=exhibition  展览模式。两块屏各自全屏，屏上不留任何调参入口、浮层、
+//                     按钮和调试控件（鼠标经过也不显）。可与上面三种 view 组合。
+//   ?op=1             强制打开操作者入口（现场改配色/机位/版式）。
+//
+// 谁算"观众屏"：单屏视图（twin / code）和展览模式。观众屏上代码层只留一段
+// 代码和一句失联提示 —— 驱动档、关节尺、事件流、手动抽屉全部不建节点。
 const params = new URLSearchParams(location.search);
 const VIEW = (params.get('view') || 'both').toLowerCase();
 const VIEW_TWIN = VIEW === 'twin' || VIEW === 'both';
 const VIEW_CODE = VIEW === 'code' || VIEW === 'both';
+const EXHIBITION = (params.get('mode') || '').toLowerCase() === 'exhibition';
+const AUDIENCE = EXHIBITION || VIEW === 'twin' || VIEW === 'code';
+// 操作台：只有单屏双栏（both）或显式 ?op=1 才有操作者入口。
+// ?op=1 展览时也认 —— 那是操作者自己临时打开来调现场的，不是观众能碰到的路径。
+const OPERATOR = params.has('op') || (!EXHIBITION && VIEW === 'both');
+// ?solid=1 退回原来的纯色机身（现场灯光乱时看轮廓更直接，也给自检留退路）
+const SOLID = params.get('solid') === '1';
+
 document.body.dataset.view = VIEW;
+document.body.dataset.mode = EXHIBITION ? 'exhibition' : 'stage';
+document.body.dataset.op = OPERATOR ? '1' : '0';
+
+// 外观：URL 覆盖 → 本地保存 → 预设。默认展览（深灰网格），
+// 改版前那套白纸黑臂保留成 classic 预设。
+let cfg = readConfig(params, params.get('preset'));
+applyConfig(cfg);
 
 const viewport = document.getElementById('viewport');
 const loadingEl = document.getElementById('loading');
@@ -78,9 +112,13 @@ function showError(msg) {
 }
 
 let stage = null;
+// 取景重算的入口。窗口尺寸变了（竖屏 / 横向 / 浏览器缩放）要按新 aspect 重算距离，
+// 否则第一次装进竖屏就会把夹爪裁掉。
+let reframe = null;
 if (VIEW_TWIN) {
+  const bootColors = readGridColors(viewport);
   try {
-    stage = createStage(viewport);
+    stage = createStage(viewport, { bg: bootColors.bg, onResize: () => reframe?.() });
   } catch (err) {
     showError(`WebGL 初始化失败：${err?.message ?? err}`);
   }
@@ -96,8 +134,13 @@ let panel = null;
 let angleMenu = null;
 let link = null;
 let block = null;
+let ground = null;
 let codeLayer = null;
+let operatorPanel = null;
 const tmpVec = new THREE.Vector3();
+// 数字层的失联提示。节点是静态的，循环里别每帧再查一次 DOM。
+const twinLostEl = document.getElementById('twin-lost');
+let lastTwinLost = null;
 
 // 目标姿态与最近一帧的数值（弧度 / 度各存一份，都是预分配好的数组）。
 // 这两组数只在渲染循环里消费，不进任何响应式结构 —— 30Hz 的依赖更新会让页面抖。
@@ -121,6 +164,68 @@ const view = createViewState({
     console.log(`[twin] 视图状态 ${prev} → ${next}`);
   },
 });
+
+// ─────────────────────────────────────────────────────────── 外观
+
+/**
+ * 把外观配置落到三处：CSS（data-*）、three 的网格材质、地网与机位。
+ *
+ * 只有这一个入口 —— 面板改、URL 改、载入预设文件都走它。分成三条路径的后果
+ * 是"面板上调了但 3D 没变"，这种半生效状态在彩排时最难查。
+ */
+function applyAppearance(patch) {
+  if (patch) cfg = { ...cfg, ...patch };
+  applyConfig(cfg);
+
+  const colors = readGridColors(viewport);
+  if (stage) stage.configure(cfg, colors);
+  if (ground) updateGround(ground, cfg, colors);
+  if (robot) updateGridMaterial(robot, colors, cfg);
+  reframe?.();
+
+  operatorPanel?.sync(cfg);
+  return cfg;
+}
+
+// 单屏双栏的版式。中缝、比例、左右偏航、俯仰 —— 只影响表现，不影响 3D 内部。
+// 镜像联动默认开：两块屏朝内收才像"一本书"，同向翻是一块板。
+const LAYOUT = (() => {
+  const d = { seam: 16, split: 50, yawL: 0, yawR: 0, pitch: 0, linked: true };
+  for (const k of ['seam', 'split', 'yawL', 'yawR', 'pitch']) {
+    const v = Number(params.get(k));
+    if (Number.isFinite(v) && params.get(k) !== null) d[k] = v;
+  }
+  return d;
+})();
+
+function applyLayout(next) {
+  if (next) Object.assign(LAYOUT, next);
+  const s = document.body.style;
+  s.setProperty('--seam', `${LAYOUT.seam}px`);
+  s.setProperty('--split', String(LAYOUT.split / 100));
+  s.setProperty('--left-yaw', `${LAYOUT.yawL}deg`);
+  s.setProperty('--right-yaw', `${LAYOUT.yawR}deg`);
+  s.setProperty('--pitch', `${LAYOUT.pitch}deg`);
+  // 斜摆时整体缩一点，否则四角会被屏边切掉
+  const shrink = 1 - (Math.abs(LAYOUT.yawL) + Math.abs(LAYOUT.pitch)) * 0.0018;
+  s.setProperty('--screen-scale', String(Math.max(0.82, shrink).toFixed(4)));
+}
+
+applyLayout();
+applyAppearance();
+
+// 操作者入口：只在操作台/显式 ?op=1 时建节点。展览模式与观众屏根本不存在。
+if (OPERATOR) {
+  const host = document.getElementById('operator');
+  if (host) {
+    operatorPanel = createOperator(host, {
+      cfg,
+      layout: VIEW === 'both' ? LAYOUT : null,
+      onChange: (next) => applyAppearance(next),
+      onLayout: (next) => applyLayout(next),
+    });
+  }
+}
 
 // ─────────────────────────────────────────────────────────── 控制
 
@@ -165,6 +270,8 @@ function buildCodeLayer(joints) {
     joints,
     modeBar,
     onDrive: (mode) => sendDrive(mode),
+    // 观众屏：只留一段代码 + 失联提示。操作台：完整四段 + 抽屉。
+    exhibit: AUDIENCE,
   });
   codeLayer.start();
   codeLayer.push('link', '页面就绪');
@@ -276,6 +383,8 @@ function startLink() {
   let lastLink = null;
   link = createLink({
     url: stateUrl,
+    // 观众页只订阅，不碰播放状态（net.js 里据此决定握手带不带 expect）
+    role: AUDIENCE ? 'viewer' : 'operator',
     onFrame(frame) {
       for (let i = 0; i < 6; i += 1) {
         targetRad[i] = frame.target[i] * DEG2RAD;
@@ -325,7 +434,10 @@ if (VIEW_CODE && !VIEW_TWIN) {
   buildCodeLayer(jointsFromLimits());
   if (loadingEl) loadingEl.hidden = true;
   startLink();
-  // 自检用：code 视图没有 __TWIN__（那套挂在 3D 上），单开一个轻量读数
+  // 自检用：code 视图没有 __TWIN__（那套挂在 3D 上），单开一个轻量读数。
+  // 同时补一个最小 __TWIN__ 桩：工具链（probe / selftest）靠它判断"页面报出就绪"，
+  // 没有这个桩，所有对着 code 视图跑的工具都会卡在等待上。
+  window.__TWIN__ = { ready: true, view: VIEW, codeOnly: true };
   window.__CODE__ = () => ({
     view: VIEW,
     ready: !!link,
@@ -346,7 +458,9 @@ if (VIEW_CODE && !VIEW_TWIN) {
       paused: !!link?.stats.paused,
       viewState: view.state,
     });
-    codeLayer?.sync(syncPayload());
+    const payload = syncPayload();
+    modeBar?.sync(payload);
+    codeLayer?.sync(payload);
   }, 200);
 }
 
@@ -361,13 +475,18 @@ if (stage) {
       robot = r;
 
       // 以下几步都必须在网格真到位之后做，否则包围盒算出来是 (0,0,0)
-      tuneMaterials(r);
+      tuneMaterials(r, { mode: SOLID ? 'solid' : 'grid' });
       groundModel(r);
-      const framing = frameCamera(r, camera);
+      const framing = frameCamera(r, camera, cfg);
+
+      // 机位/缩放在操作者面板上可调，窗口 aspect 也会变（竖向屏 vs 横向屏）。
+      // 两者都靠这一个入口按同一份包围盒重算距离 —— 只在 ready 时算一次的话，
+      // 第一次装进竖屏就会把夹爪裁掉。
+      reframe = () => frameCamera(r, camera, cfg);
 
       // 方块和网格必须在取景之后加进场景，
       // 否则会把取景的包围盒带偏，机械臂在画面里变小
-      addGround(scene, framing.radius);
+      ground = addGround(scene, framing.radius, { visible: cfg.grid });
       block = createBlockRig({
         scene,
         mesh: addRedBlock(scene),
@@ -400,6 +519,10 @@ if (stage) {
       });
 
       startLink();
+
+      // 外观落地：tone 的颜色、网格参数、地网、机位。必须在模型就绪之后
+      // —— 网格材质是挂在 mesh 上的，之前没有东西可挂。
+      applyAppearance();
 
       if (loadingEl) loadingEl.hidden = true;
       console.log(`[twin] 模型就绪 · 关节 ${joints.length} 个 · 网格已加载`);
@@ -434,6 +557,9 @@ if (stage) {
 
     // 方块的抓放。判定用渲染中的夹爪角而不是后端目标值 —— 插值过程中也能正确接住
     block?.update(dt, { gripDeg: status.appliedDeg[5] });
+    // 方块是独立开关：它和界面的红强调是两回事，观众屏上可以只留一个。
+    // 关掉之后 update 照跑（夹持状态仍然对），只是不画。
+    if (block && !cfg.cube) block.mesh.visible = false;
 
     controls?.update();
     renderer.render(scene, camera);
@@ -449,9 +575,23 @@ if (stage) {
     const paused = !!link?.stats.paused;
 
     topline.sync({ linkState, hz, paused, viewState: state });
-    codeLayer?.sync(syncPayload());
+    // 模式读数在数字层那块屏的标题条上，所以由这里刷 —— code 视图没有 3D 循环，
+    // 它那边由下面的定时器刷；twin 视图没有代码层，靠 console 刷就永远不动。
+    const payload = syncPayload();
+    modeBar?.sync(payload);
+    codeLayer?.sync(payload);
     panel?.sync({ viewState: state, appliedRad, linkState, hz, paused });
     angleMenu?.sync({ viewState: state, appliedRad, linkState, hz, paused });
+
+    // 数字层自己的失联提示。代码屏那边有一套，但两块屏是两个窗口，
+    // 断流时观众可能只看得到像这一侧 —— 两边都得说。
+    if (twinLostEl) {
+      const lost = state === FROZEN;
+      if (lost !== lastTwinLost) {
+        lastTwinLost = lost;
+        twinLostEl.hidden = !lost;
+      }
+    }
 
     const dbg = window.__TWIN__;
     if (dbg && dbg.ready) {

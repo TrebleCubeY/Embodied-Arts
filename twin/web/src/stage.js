@@ -7,11 +7,19 @@ export const isSelftest = params.has('selftest');
 export const showPanel = params.get('panel') !== '0';
 export const showDiag = params.has('diag');
 
-// 场景底色。必须和 styles.css 里 #screen-a 的 --stage（也就是 --paper）是同一个值 ——
-// 自检靠"非背景像素占比"判断模型画出来了没，两边不一致就会把整个画面算成背景。
-export const BG_HEX = 0xf3f1ec;
+// 场景底色不再写死：它是外观配置的一部分（深灰 / 纸 / 纯黑）。
+// 唯一权威仍然是 CSS 的 --grid-bg，这里只是把它解析成 RGB 给自检用。
+let bgCss = '#181818';
 
-export function createStage(container) {
+/** 当前场景底色的 sRGB 字节三元组。自检拿它判断"哪些像素算背景"。 */
+export function backgroundRgb() {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(bgCss.trim());
+  if (!m) return [24, 24, 24];
+  return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+}
+
+export function createStage(container, { bg = '#181818', onResize } = {}) {
+  bgCss = bg;
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     preserveDrawingBuffer: isSelftest,
@@ -19,16 +27,14 @@ export function createStage(container) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  // 白底上的黑物件需要一层投影才落得住地，否则看起来像贴纸。
-  // 自检跑在无头浏览器的软件渲染（SwiftShader）上，2048² 的 PCFSoft 阴影会把它拖到
-  // 每帧上百毫秒，主线程被占住、WebSocket 的帧回调堆在一起，自检的"最大帧间隔"就假报。
-  // 所以自检档降一档：1024² + 便宜一点的 PCF。真机有 GPU，用完整质量。
-  renderer.shadowMap.enabled = true;
+  // 阴影默认关（展览配色里没有投影这一层：网格自己交代了体积）。
+  // 自检跑在软件渲染上，2048² 的 PCFSoft 会拖到每帧上百毫秒。
+  renderer.shadowMap.enabled = false;
   renderer.shadowMap.type = isSelftest ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(BG_HEX);
+  scene.background = new THREE.Color(bg);
 
   // near/far 等取景算出来后由 robot.js 收窄，这里先给宽容值
   const camera = new THREE.PerspectiveCamera(
@@ -38,9 +44,8 @@ export function createStage(container) {
     100,
   );
 
-  // 白底 + 黑物：难点是暗部会不会死黑。所以环境光要给足（当白墙的反光），
-  // 再靠一盏背后的 rim 勾出轮廓 —— 黑色物件的体积全靠这条轮廓线读出来。
-  const key = new THREE.DirectionalLight(0xfff4e2, 2.35);
+  // 机械臂走自定义网格着色器，不吃这三盏灯 —— 它们只服务红方块与可选阴影。
+  const key = new THREE.DirectionalLight(0xfff4e2, 2.1);
   key.position.set(1.5, 2.3, 1.5);
   key.castShadow = true;
   const shadowSize = isSelftest ? 1024 : 2048;
@@ -57,13 +62,11 @@ export function createStage(container) {
   const fill = new THREE.DirectionalLight(0xe4edf8, 0.55);
   fill.position.set(-1.9, 0.7, -1.0);
 
-  // 轮廓光：从背后偏左打过来，只为了让黑色边缘亮出一条线
-  const rim = new THREE.DirectionalLight(0xffffff, 0.95);
+  const rim = new THREE.DirectionalLight(0xffffff, 0.8);
   rim.position.set(-0.5, 0.55, -2.1);
 
   scene.add(key, fill, rim);
-  // 半球光当"白墙反射"：地面亮度托住暗部，天空色保持纸的暖调
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8ba, 0.85));
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa0a6, 0.75));
 
   function resize() {
     const w = container.clientWidth;
@@ -72,29 +75,43 @@ export function createStage(container) {
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    // 竖向屏与横向屏的可用取景完全不同（aspect < 1 时水平方向先裁），
+    // 窗口尺寸一变就得按新 aspect 重算距离 —— 否则第一次装进竖屏就会被裁掉夹爪。
+    onResize?.(camera.aspect);
   }
   new ResizeObserver(resize).observe(container);
 
-  return { renderer, scene, camera, resize };
+  /** 外观参数落到渲染器上。颜色从 CSS 读，不在这里存第二份。 */
+  function configure(cfg, colors) {
+    if (!cfg || !colors) return;
+    bgCss = colors.bg;
+    scene.background = new THREE.Color(colors.bg);
+    renderer.shadowMap.enabled = !!cfg.shadow;
+    return { shadow: cfg.shadow };
+  }
+
+  return { renderer, scene, camera, resize, configure, key, fill, rim };
 }
 
 // 接地：一张极淡的坐标网格 + 一层只显示阴影的平面。
 //
-// 网格交代尺度（不然悬空的模型读不出姿态和高度），阴影交代重力（不然它像一张贴纸）。
-// 白底上这两样都必须很轻 —— 观众先看到的是机械臂，不是背景。
-export function addGround(scene, radius) {
+// 网格交代尺度（不然悬空的模型读不出姿态和高度）。深色底上它必须很轻 ——
+// V4 的地网是"远处几乎看不见、只在你盯着底座时才浮出来"的量级。
+export function addGround(scene, radius, { visible = true, color = '#2e2e2e' } = {}) {
   const cell = 0.05;
   const span = Math.max(0.6, Math.ceil((radius * 3) / cell) * cell);
   const divisions = Math.round(span / cell);
 
-  const grid = new THREE.GridHelper(span, divisions, 0xd7d1c4, 0xe2ddd2);
+  const grid = new THREE.GridHelper(span, divisions, color, color);
   grid.material.transparent = true;
-  grid.material.opacity = 0.7;
+  grid.material.opacity = 0.55;
+  grid.material.depthWrite = false;
+  grid.visible = visible;
   scene.add(grid);
 
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(span * 1.7, span * 1.7),
-    new THREE.ShadowMaterial({ color: 0x14120e, opacity: 0.17 }),
+    new THREE.ShadowMaterial({ color: 0x000000, opacity: 0.22 }),
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.0006;
@@ -102,7 +119,21 @@ export function addGround(scene, radius) {
   shadow.renderOrder = -1;
   scene.add(shadow);
 
-  return grid;
+  return { grid, shadow };
+}
+
+/** 地网/投影的显隐与颜色。tone 变了要跟着变，否则深底上会浮出一张浅色棋盘。 */
+export function updateGround(ground, cfg, colors) {
+  if (!ground) return;
+  ground.grid.visible = !!cfg.grid;
+  ground.shadow.visible = !!cfg.shadow;
+  // 地网是尺子，不是画：往背景色里混，只留一点点可辨认的线。
+  // 这个幅度也照顾了自检 —— 它按"与背景的差值"判断哪些像素算模型，
+  // 地网如果太显眼会把"模型占比"这条断言稀释掉。
+  const bg = new THREE.Color(colors.bg);
+  const line = new THREE.Color(colors.line);
+  ground.grid.material.color.copy(bg).lerp(line, 0.22);
+  ground.grid.material.opacity = 0.62;
 }
 
 // 红色方块：纯几何体，不跑物理。
@@ -110,8 +141,8 @@ export function addGround(scene, radius) {
 // ## 位置怎么来的
 //
 // 用"对方块不穿透 + 方块某个轴向的两个相对面外侧都贴着夹爪点"扫出来的，
-// 判据里不含"哪个 link 是定颚、哪个轴是开合方向"这类假设 —— 前面几版全都栽
-// 在这些假设上：把 `gripper_link` 的第 0 个网格（其实是 sts3215 电机）当定颚、
+// 判据里不含"哪个 link 是定颚、哪个轴是开合方向"这类假设 —— 前面几版全都栽在
+// 这些假设上：把 `gripper_link` 的第 0 个网格（其实是 sts3215 电机）当定颚、
 // 把整团夹爪点云混在一起求最近距离（结果被伸出去的颚尖满足，方块实际在夹爪外面）。
 //
 // 现在的值 (0.3720, 0.0125, 0.0060) 是在扫描结果附近**手调过的**，
@@ -149,6 +180,8 @@ export function addRedBlock(scene, { edge = RED_BLOCK.edge, position = RED_BLOCK
       metalness: 0,
       transparent: true,
       opacity: 0,
+      emissive: new THREE.Color(0x3a0d09),
+      emissiveIntensity: 0.6,
     }),
   );
   mesh.position.set(position[0], position[1], position[2]);

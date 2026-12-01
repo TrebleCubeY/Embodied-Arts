@@ -49,6 +49,10 @@ param(
 
   [switch]$NoBrowser,
 
+  # 展览模式：两块观众屏全屏、屏上不留任何调参入口。
+  # 只是给页面 URL 带上 mode=exhibition，不影响后端与桥。
+  [switch]$Exhibition,
+
   # 跳过 usbipd attach（设备已经挂好时用，省一次管理员提示）
   [switch]$NoAttach,
 
@@ -317,6 +321,10 @@ if ($NoBrowser) {
   }
 
   $base = "http://127.0.0.1:$Port/"
+  # 展览模式给两块观众屏的 URL 各带一个 mode=exhibition。
+  # 页面在展览模式下不建操作者入口、不显示标题条上的连接参数，
+  # 也不会因为打开/刷新而改变后端的播放状态（观众窗只订阅）。
+  $ex = if ($Exhibition) { '&mode=exhibition' } else { '' }
   $pA = Join-Path $Tmp 'chrome-twin'
   $pB = Join-Path $Tmp 'chrome-code'
 
@@ -326,8 +334,8 @@ if ($NoBrowser) {
     }
     $s = $screens[0].Bounds
     $halfW = [int]($s.Width / 2)
-    $leftUrl = $base + '?view=twin'
-    $rightUrl = $base + '?view=code'
+    $leftUrl = "$base?view=twin$ex"
+    $rightUrl = "$base?view=code$ex"
     if ($Swap) { $leftUrl, $rightUrl = $rightUrl, $leftUrl }
     Open-App $leftUrl $s.X $s.Y $halfW $s.Height $pA
     Start-Sleep -Milliseconds 600
@@ -337,8 +345,8 @@ if ($NoBrowser) {
   } elseif ($ScreenA -ge 0 -and $ScreenB -ge 0) {
     $sa = $screens[$ScreenA]
     $sb = $screens[$ScreenB]
-    $uA = $base + '?view=twin'
-    $uB = $base + '?view=code'
+    $uA = "$base?view=twin$ex"
+    $uB = "$base?view=code$ex"
     if ($Swap) { $uA, $uB = $uB, $uA }
     Open-App $uA $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
     Start-Sleep -Milliseconds 600
@@ -350,8 +358,8 @@ if ($NoBrowser) {
     $ext = @($screens | Where-Object { -not $_.Primary })
     if ($ext.Count -ge 2) {
       $sa = $ext[0]; $sb = $ext[1]
-      $uA = $base + '?view=twin'
-      $uB = $base + '?view=code'
+      $uA = "$base?view=twin$ex"
+      $uB = "$base?view=code$ex"
       if ($Swap) { $uA, $uB = $uB, $uA }
       Open-App $uA $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
       Start-Sleep -Milliseconds 600
@@ -363,9 +371,9 @@ if ($NoBrowser) {
       # 只有一块外接屏：主屏放代码，外接屏放数字层
       $sa = $ext[0]
       $sb = $screens[0]
-      Open-App ($base + '?view=twin') $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
+      Open-App ("$base?view=twin$ex") $sa.Bounds.X $sa.Bounds.Y $sa.Bounds.Width $sa.Bounds.Height $pA
       Start-Sleep -Milliseconds 600
-      Open-App ($base + '?view=code') $sb.Bounds.X $sb.Bounds.Y $sb.Bounds.Width $sb.Bounds.Height $pB
+      Open-App ("$base?view=code$ex") $sb.Bounds.X $sb.Bounds.Y $sb.Bounds.Width $sb.Bounds.Height $pB
       Write-Warn2 '只找到一块外接屏，代码那块放到了主屏上'
       $opened += 'twin@外接 code@主屏'
     }

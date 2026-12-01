@@ -22,7 +22,8 @@
 </head>
 <body>
 
-<!-- 房间这一层：作品名 + 三个体的索引。索引里第一个是空的 —— 真机在房间里，不在屏上 -->
+<!-- 房间这一层：作品名 + 三个体的索引。索引里第一个是空的 —— 真机在房间里，不在屏上。
+     展览模式（?mode=exhibition）整块不出现：两块屏各自全屏，屏上只留看的东西。 -->
 <header id="masthead">
   <h1>
     <span class="zh">一臂三身</span>
@@ -53,6 +54,8 @@
       <!-- 单击展开的关节角菜单。长在数字层自己身上：观众看的是像，
            想知道它的六个角是多少，不用去看另一块屏 -->
       <div id="angle-menu" class="panel angle-menu"></div>
+      <!-- 数据断了就写一句话。现场需要的不是诊断，是"这台机器没坏" -->
+      <p id="twin-lost" hidden>未收到状态帧</p>
       <div id="loading">
         <span class="spinner" aria-hidden="true"></span>
         <span class="msg">正在加载模型…</span>
@@ -72,6 +75,10 @@
   </aside>
 
 </main>
+
+<!-- 操作者入口。只在"操作台"（both 视图）或 ?op=1 时由 operator.js 填充；
+     展览模式与观众屏都不建节点 —— 不是 visibility 藏起来，是根本不存在。 -->
+<div id="operator" hidden></div>
 
 <pre id="diag" hidden></pre>
 

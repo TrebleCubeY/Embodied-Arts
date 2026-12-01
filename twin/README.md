@@ -4,7 +4,7 @@
 
 这个仓库是**数字层**：一个 Python 后端按 30 Hz 广播六个关节角，一个零构建的浏览器前端把它渲染成随动的机械臂，并把这条数据通路本身显示在屏幕右半。硬件侧在 `../robot/`——一个常驻进程独占串口，三种驱动档（遥操 / 预设动作 / 停住）在它里面切。
 
-演示时两块外接屏各开一个窗口：`?view=twin` 只有数字层，`?view=code` 只有代码层。`?view=both`（默认）是一块屏上并排两块，本机单屏验证用这个。
+演示时两块外接屏各开一个窗口：`?view=twin` 只有数字层，`?view=code` 只有代码层。`?view=both`（默认）是一块屏上并排两块，本机单屏验证用这个。展览时给两个窗口都加 `?mode=exhibition`（或启动脚本加 `-Exhibition`）：屏上只剩机械臂和一段代码，操作者入口不生成节点。
 
 一键起全套见 [`../scripts/README.md`](../scripts/README.md)。
 
@@ -38,7 +38,9 @@ python twin/tools/serve.py                                   # 纯静态服务�
 python twin/server/library.py --check                        # 只校验三个动作文件，不起服务
 ```
 
-页面参数：`?view=twin|code|both` 选视图（默认 both），`?panel=0` 不要手动控制抽屉，`?plate=0|1|2` 钉住代码层里的某一块，`?diag=1` 左下角打印实时状态，`?ws=0` 不连后端只看静态模型，`?ws=ws://...` 换状态帧地址。
+页面参数：`?view=twin|code|both` 选视图（默认 both），`?mode=exhibition` 展览模式（无调参入口），`?preset=exhibition|classic|paper|wire|blue|mono` 换配色（默认 exhibition；`classic` 是改版前那套白纸黑臂），`?op=1` 强制显示操作者入口，`?panel=0` 不要手动控制抽屉，`?plate=0|1|2` 钉住代码层里的某一块，`?diag=1` 左下角打印实时状态，`?ws=0` 不连后端只看静态模型，`?ws=ws://...` 换状态帧地址。
+
+配色与场景参数也能直接写在 URL 上（`?twin=paper&code=dark&fill=70&spacing=8`），操作者入口里有同一组控件，可以命名保存、导出/导入 JSON。这些只影响表现层。
 
 驱动档在代码层最上面三个按钮，键盘 `1` 遥操跟随 / `2` 自动·预设 / `3` 停住 / `0` 暂停继续。三个入口发的都是同一条 WS 控制消息，后端转给 `../robot/robot_bridge.py`。
 

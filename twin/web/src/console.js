@@ -18,7 +18,7 @@ import {
 } from './frame.js';
 import { OVERRIDE, FROZEN, VIEW_STATE_SHORT } from './view-state.js';
 import { showPanel } from './stage.js';
-import { PLATES, motionLines, motionShell } from './code-plates.js';
+import { PLATES, EXHIBIT_POSES, motionLines, motionShell } from './code-plates.js';
 
 // 面板是给人读的，不必每帧刷 DOM。60Hz 写文本纯属浪费，也看不清。
 const SYNC_INTERVAL_MS = 100;
@@ -121,6 +121,29 @@ export function highlight(code) {
   return out.join('');
 }
 
+/**
+ * 展览用的分词：**只留两档**（关键字、数字），其余一律同色。
+ *
+ * 为什么砍掉语法色：观众在三四米外看，九种颜色的代码会变成一片彩色噪点，
+ * 反而读不出结构。V4 的参考画面就是这个道理 —— 一屏等宽字，靠字重和留白分层。
+ * 调试入口仍然用完整的 highlight()，那是给自己看的。
+ */
+export function highlightPlain(code) {
+  if (!code) return '';
+  const out = [];
+  for (const m of code.matchAll(TOKEN_RE)) {
+    const [tok, com, str, num, ident, space, punc] = m;
+    if (com) out.push(`<span class="pk-com">${esc(com)}</span>`);
+    else if (str) out.push(`<span class="pk-str">${esc(str)}</span>`);
+    else if (num) out.push(`<span class="pk-num">${esc(num)}</span>`);
+    else if (ident) {
+      const kw = PY_CONTROL.has(ident) || PY_KEYWORD.has(ident);
+      out.push(kw ? `<span class="pk-kw">${esc(ident)}</span>` : esc(ident));
+    } else out.push(esc(tok));
+  }
+  return out.join('');
+}
+
 /** 关节值 → 行程上的位置（0 到 1，按 URDF 限位） */
 function norm(value, lower, upper) {
   if (!(upper > lower)) return 0.5;
@@ -168,122 +191,154 @@ export function createModeBar(root) {
   };
 }
 
-export function createConsole(root, { joints, modeBar, onDrive }) {
+export function createConsole(root, { joints, modeBar, onDrive, exhibit = false }) {
+  // modeBar 仍然收下但不再由这里刷：见下面 sync() 的注释。
+  void modeBar;
   root.replaceChildren();
+  root.classList.toggle('exhibit', exhibit);
 
   // ────────────────────────────────────────────── 驱动档
   // 放最上面：演示时最先动的就是它。观众看到的每一行读数都取决于这一档。
   // 档位状态并进标题行（右边那一小段），单独占一行太贵 —— 这块屏的位置要留给代码。
-  const driveBlock = el('section', 'block drive');
-  const driveState = el('em', 'drive-state', '等桥上报档位…');
-  {
+  //
+  // **展览模式不建这一块**：驱动档、关节尺、事件流、手动抽屉都是操作者入口的东西，
+  // 观众屏上只留代码和"失联"这一行状态提示。
+  let driveBlock = null;
+  let driveState = null;
+  let driveBtns = [];
+  if (!exhibit) {
+    driveBlock = el('section', 'block drive');
+    driveState = el('em', 'drive-state', '等桥上报档位…');
     const h = el('h2', 'block-head');
     h.append(el('span', 'lead', '驱动'), driveState);
     driveBlock.append(h);
-  }
-  const driveBar = el('div', 'drivebar');
-  const driveBtns = DRIVE_MODES.map((mode, i) => {
-    const b = el('button', 'dbtn');
-    b.type = 'button';
-    b.append(el('b', null, String(i + 1)), el('span', null, DRIVE_LABELS[mode]));
-    b.title = DRIVE_HINT[mode] ?? '';
-    b.addEventListener('click', () => onDrive?.(mode));
-    driveBar.append(b);
-    return b;
-  });
-  driveBlock.append(driveBar);
 
-  // ────────────────────────────────────────────── 关节角
-  const jointBlock = el('section', 'block');
-  {
+    const driveBar = el('div', 'drivebar');
+    driveBtns = DRIVE_MODES.map((mode, i) => {
+      const b = el('button', 'dbtn');
+      b.type = 'button';
+      b.append(el('b', null, String(i + 1)), el('span', null, DRIVE_LABELS[mode]));
+      b.title = DRIVE_HINT[mode] ?? '';
+      b.addEventListener('click', () => onDrive?.(mode));
+      driveBar.append(b);
+      return b;
+    });
+    driveBlock.append(driveBar);
+  }
+
+  // ────────────────────────────────────────────── 关节角（同上，展览不建）
+  let jointBlock = null;
+  let jointGrid = null;
+  let rows = [];
+  if (!exhibit) {
+    jointBlock = el('section', 'block');
     const h = el('h2', 'block-head');
     // 列标题并进这一行：六行数据旁边再单开一行「关节 / 行程 / 目标 / 实际」，
     // 挤掉的是代码区的高度，而代码才是这块屏的主角。
     h.append(el('span', 'lead', '关节角'), el('em', null, '目标 / 实际 · 度'));
     jointBlock.append(h);
+
+    // 六行读数放进一个网格里：屏够宽就分两列，高度直接省一半 —— 这块屏的高度
+    // 得留给代码，六行单列排下来要吃掉一整屏的五分之一。
+    jointGrid = el('div', 'jgrid');
+    jointBlock.append(jointGrid);
+
+    rows = joints.map(({ name, lower, upper }) => {
+      // listJoints 给的是 URDF 的弧度，这里的读数全是度 —— 先换过来再比，
+      // 否则行程尺永远贴在两端（这个换算以前是缺的）。
+      const lo = lower * RAD2DEG;
+      const hi = upper * RAD2DEG;
+      const row = el('div', 'jrow');
+      const nameEl = el('span', 'jname', JOINT_HINT[name] ?? name);
+      nameEl.title = name;
+      const gauge = el('span', 'jgauge');
+      const zero = el('i', 'jzero');
+      const tgt = el('b', 'jtgt');
+      const act = el('u', 'jact');
+      gauge.append(zero, act, tgt);
+      const tgtNum = el('span', 'jnum', '0.0');
+      const actNum = el('span', 'jnum', '0.0');
+      row.append(nameEl, gauge, tgtNum, actNum);
+      jointGrid.append(row);
+      const r = {
+        name,
+        lower: lo,
+        upper: hi,
+        tgt,
+        act,
+        tgtNum,
+        actNum,
+        last: ['', ''],
+        zeroAt: ((0 - lo) / (hi - lo)) * 100,
+      };
+      zero.style.left = `${r.zeroAt}%`;
+      return r;
+    });
   }
-
-  // 六行读数放进一个网格里：屏够宽就分两列，高度直接省一半 —— 这块屏的高度
-  // 得留给代码，六行单列排下来要吃掉一整屏的五分之一。
-  const jointGrid = el('div', 'jgrid');
-  jointBlock.append(jointGrid);
-
-  const rows = joints.map(({ name, lower, upper }) => {
-    // listJoints 给的是 URDF 的弧度，这里的读数全是度 —— 先换过来再比，
-    // 否则行程尺永远贴在两端（这个换算以前是缺的）。
-    const lo = lower * RAD2DEG;
-    const hi = upper * RAD2DEG;
-    const row = el('div', 'jrow');
-    const nameEl = el('span', 'jname', JOINT_HINT[name] ?? name);
-    nameEl.title = name;
-    const gauge = el('span', 'jgauge');
-    const zero = el('i', 'jzero');
-    const tgt = el('b', 'jtgt');
-    const act = el('u', 'jact');
-    gauge.append(zero, act, tgt);
-    const tgtNum = el('span', 'jnum', '0.0');
-    const actNum = el('span', 'jnum', '0.0');
-    row.append(nameEl, gauge, tgtNum, actNum);
-    jointGrid.append(row);
-    const r = {
-      name,
-      lower: lo,
-      upper: hi,
-      tgt,
-      act,
-      tgtNum,
-      actNum,
-      last: ['', ''],
-      zeroAt: ((0 - lo) / (hi - lo)) * 100,
-    };
-    zero.style.left = `${r.zeroAt}%`;
-    return r;
-  });
 
   // ────────────────────────────────────────────── 代码轮转
-  const codeBlock = el('section', 'block sec-code');
-  const codeTabs = el('div', 'tabs');
-  const codeSrc = el('em', 'src');
-  {
-    const h = el('h2', 'block-head');
-    h.append(el('span', 'lead', '代码'), codeSrc);
-    codeBlock.append(h, codeTabs);
-  }
+  //
+  // 展览模式：**一屏只放一块**，没有 tab（tab 是调试入口的东西）。
+  // 它占满整块屏并垂直居中 —— 这是观众唯一会读的那一屏字。
+  const codeBlock = el('section', exhibit ? 'code-stage' : 'block sec-code');
+  const codeTabs = exhibit ? null : el('div', 'tabs');
+  const codeSrc = el('em', exhibit ? 'plate-src' : 'src');
+  const codeHead = el(exhibit ? 'p' : 'h2', exhibit ? 'plate-head' : 'block-head');
+  codeHead.append(
+    el('span', exhibit ? 'plate-tag' : 'lead', exhibit ? '代码节选' : '代码'),
+    codeSrc,
+  );
+  codeBlock.append(codeHead);
+  if (codeTabs) codeBlock.append(codeTabs);
   const codeList = el('ol', 'code');
-  const codeNote = el('p', 'note lit-note');
+  const codeNote = el('p', exhibit ? 'plate-note' : 'note lit-note');
   codeBlock.append(codeList, codeNote);
 
   let pinned = false;
   let plateIndex = 0;
   let plateTimer = null;
-  const tabEls = PLATES.map((p, i) => {
-    const b = el('button', 'tab', p.title);
-    b.type = 'button';
-    b.addEventListener('click', () => {
-      pinned = true;
-      plateIndex = i;
-      renderPlate(true);
+  const tabEls = [];
+  if (codeTabs) {
+    PLATES.forEach((p, i) => {
+      const b = el('button', 'tab', p.title);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        pinned = true;
+        plateIndex = i;
+        renderPlate(true);
+      });
+      codeTabs.append(b);
+      tabEls.push(b);
     });
-    codeTabs.append(b);
-    return b;
-  });
+  }
 
-  // ────────────────────────────────────────────── 事件
-  const traceBlock = el('section', 'block grow');
-  {
+  // ────────────────────────────────────────────── 事件（展览不建）
+  let traceBlock = null;
+  let traceList = null;
+  if (!exhibit) {
+    traceBlock = el('section', 'block grow');
     const h = el('h2', 'block-head');
     h.append(el('span', 'lead', '事件'));
     traceBlock.append(h);
+    traceList = el('ol', 'trace');
+    traceBlock.append(traceList);
   }
-  const traceList = el('ol', 'trace');
-  traceBlock.append(traceList);
 
-  root.append(driveBlock, jointBlock, codeBlock, traceBlock);
+  // 失联提示。展览屏上唯一允许出现的状态文字：数据断了要让人看得出来，
+  // 但只给一句 —— 现场需要的是"这台机器没坏"，不是诊断信息。
+  const linkNote = el('p', 'link-note', '未收到状态帧');
+  linkNote.hidden = true;
+
+  if (exhibit) {
+    root.append(codeBlock, linkNote);
+  } else {
+    root.append(driveBlock, jointBlock, codeBlock, traceBlock);
+  }
 
   // 手动控制放最后：它是给操作者用的，观众不需要，默认收起来。
   // ?panel=0 时整块不建 —— 自检脚本靠 #panel button 找按钮，所以这个 id 不能改。
   let panelEl = null;
-  if (showPanel) {
+  if (!exhibit && showPanel) {
     panelEl = el('section', 'block panel');
     panelEl.id = 'panel';
     root.append(panelEl);
@@ -300,6 +355,8 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
     litIndex: -1,
     // 动作块的源码外壳占几行。高亮索引要加上它才能对上 DOM 里的行。
     lineOffset: 0,
+    // 展览截断后实际列出来的关键帧条数（0 表示没截断）
+    shownPoses: 0,
     // 臂当前在第几个关键帧上。用后端给的真实关键帧逐个比目标角得出，
     // 只允许往前走，所以那个"首尾同一个姿态"的闭合约定不会把它拽回第 1 帧。
     arrived: -1,
@@ -307,13 +364,14 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
   };
 
   function litKeyFor(s) {
-    if (plateIndex === 0) {
+    const plate = PLATES[plateIndex];
+    if (plate?.id === 'pipeline') {
       if (s.paused) return 'clock';
       if (s.mode !== 0) return 'schedule';
       if (!state.action) return 'sampleGap';
       return 'broadcast';
     }
-    if (plateIndex === 2) {
+    if (plate?.id === 'render') {
       if (s.viewState === FROZEN) return 'view';
       if (s.viewState === OVERRIDE) return 'manual';
       if (s.lag > MOVING_DEG) return 'follow';
@@ -322,22 +380,38 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
     return null; // 动作块按关键帧下标高亮，见 renderMotion
   }
 
+  /** 当前该显示哪一串行。展览取精简段，调试取完整函数体。 */
+  function currentLines() {
+    const plate = PLATES[plateIndex];
+    if (!plate) return [];
+    if (plate.dynamic) return []; // 动态块的行由后端关键帧现生成，见 renderPlate
+    if (!exhibit) return plate.lines;
+    return plate.exhibit ?? plate.lines;
+  }
+
   function renderPlate(animate = false) {
     const plate = PLATES[plateIndex];
     tabEls.forEach((b, i) => b.classList.toggle('on', i === plateIndex));
     codeSrc.textContent = plate.dynamic ? state.motionSource : plate.source;
 
-    let lines = plate.lines;
+    let lines = currentLines();
     // 动作块：关键帧外面套一层源码外壳（title / loop / poses = [...]），
     // 否则整块就是十几行裸数字，看着像日志不像代码。
     state.lineOffset = 0;
+    state.shownPoses = 0;
     if (plate.dynamic) {
-      const poses = motionLines(state.poses);
+      const total = Array.isArray(state.poses) ? state.poses.length : 0;
+      // 展览只放得下十行左右：截断到前几个关键帧，尾巴上标"其余 N 帧"。
+      // 截断的是**显示**，不是数据 —— 高亮仍然按真实关键帧下标算。
+      const poses = motionLines(state.poses, exhibit ? EXHIBIT_POSES : Infinity, {
+        compact: exhibit,
+      });
       if (poses.length) {
-        const shell = motionShell(state.actionTitle, poses.length);
+        const shell = motionShell(state.actionTitle, poses.length, total);
         lines = [...shell.head, ...poses, ...shell.tail];
         // 高亮是按 pose 索引给的，DOM 里前面还隔着外壳那几行
         state.lineOffset = shell.head.length;
+        state.shownPoses = poses.length;
       } else {
         lines = [];
       }
@@ -352,13 +426,14 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
       if (animate) restartSwapIn();
       return;
     }
+    const paint = exhibit ? highlightPlain : highlight;
     codeList.replaceChildren(
       ...lines.map((ln, i) => {
         const li = el('li', 'ln');
         li.append(el('span', 'lno', String(i + 1).padStart(2, '0')));
         const code = el('code');
         // 内容是本仓库里的固定字符串，交给分词器上色
-        code.innerHTML = highlight(ln.code);
+        code.innerHTML = paint(ln.code);
         li.append(code);
         return li;
       }),
@@ -412,7 +487,7 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
   }
 
   function syncCode(s) {
-    if (plateIndex !== 1) {
+    if (!PLATES[plateIndex]?.dynamic) {
       const key = litKeyFor(s);
       // key 为 null（没有该高亮的真实事件）时不能去 findIndex ——
       // 一堆上下文行的 key 也是 null，会匹配到第 0 行，整块屏第一行无缘无故亮着。
@@ -421,7 +496,7 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
         codeNote.textContent = '';
         return;
       }
-      const lines = PLATES[plateIndex].lines;
+      const lines = currentLines();
       const i = lines.findIndex((l) => l.key === key);
       setLit(i);
       codeNote.textContent = CAPTION[key] ?? '';
@@ -436,8 +511,10 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
     }
     const last = state.poses.length - 1;
     const here = Math.max(state.arrived, 0);
+    // 展览时只列了前几个关键帧，臂走到后面几帧时停在最后一条上，别把索引顶出去
+    const shown = state.shownPoses ? state.shownPoses - 1 : last;
     // 加上动作块外壳的偏移，否则高亮会落在 title / poses = [ 那几行上
-    setLit(state.lineOffset + Math.min(state.matched ? here : here + 1, last));
+    setLit(state.lineOffset + Math.min(state.matched ? here : here + 1, last, shown));
     codeNote.textContent = state.matched
       ? `停在第 ${here + 1} 个关键帧`
       : `正在移到第 ${Math.min(here + 2, last + 1)} 个关键帧`;
@@ -473,6 +550,8 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
   let lastSync = 0;
   // 驱动档的显示去重：档位与那行状态各记一份，避免每 100ms 写一次 DOM
   const lastDrive = { mode: null, text: '' };
+  // 失联提示只在状态翻转时动 DOM，别每帧写 hidden
+  let lastLost = null;
   // 最近一次状态快照。动作事件到达时用它立刻刷一次高亮与说明，
   // 否则新动作的关键帧已经列出来了、下面那行说明还停在上一个动作（要等下一个节流刻度）。
   let lastS = null;
@@ -489,23 +568,32 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
       if (now - lastSync < SYNC_INTERVAL_MS) return;
       lastSync = now;
 
-      // —— 驱动档（按钮高亮 + 一行状态）
-      const dm = s.drive?.mode ?? null;
-      const dtext = dm
-        ? `${DRIVE_LABELS[dm] ?? dm}${s.drive?.paused ? ' · 预设已暂停' : ''}`
-        : '等桥上报档位…';
-      if (dm !== lastDrive.mode) {
-        lastDrive.mode = dm;
-        driveBtns.forEach((b, i) => b.classList.toggle('on', DRIVE_MODES[i] === dm));
-      }
-      if (dtext !== lastDrive.text) {
-        lastDrive.text = dtext;
-        driveState.textContent = dtext;
-        driveBlock.classList.toggle('paused', !!s.drive?.paused);
+      // —— 驱动档（按钮高亮 + 一行状态）。展览模式没有这一块，跳过
+      if (driveBlock) {
+        const dm = s.drive?.mode ?? null;
+        const dtext = dm
+          ? `${DRIVE_LABELS[dm] ?? dm}${s.drive?.paused ? ' · 预设已暂停' : ''}`
+          : '等桥上报档位…';
+        if (dm !== lastDrive.mode) {
+          lastDrive.mode = dm;
+          driveBtns.forEach((b, i) => b.classList.toggle('on', DRIVE_MODES[i] === dm));
+        }
+        if (dtext !== lastDrive.text) {
+          lastDrive.text = dtext;
+          driveState.textContent = dtext;
+          driveBlock.classList.toggle('paused', !!s.drive?.paused);
+        }
       }
 
-      // —— 模式（在左屏的标题条上）
-      modeBar?.sync(s);
+      // —— 模式读数在左屏标题条上，由 main.js 统一刷（那块屏可能根本没有代码层：
+      // ?view=twin 时这个窗口里没有 console，靠它来刷就永远是"—"）
+
+      // —— 失联提示。断流就等于冻结最后一帧，这时候观众该知道画面是停的
+      const lost = s.viewState === FROZEN;
+      if (lost !== lastLost) {
+        lastLost = lost;
+        linkNote.hidden = !lost;
+      }
 
       // —— 关节角
       for (let i = 0; i < rows.length; i += 1) {
@@ -541,12 +629,13 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
       if (msg.path) state.motionSource = msg.path;
       state.arrived = -1;
       state.matched = false;
-      if (plateIndex === 1) renderPlate(true);
+      if (PLATES[plateIndex]?.dynamic) renderPlate(true);
       if (lastS) syncCode(lastS);
     },
 
-    /** 往事件流里写一行。kind 只影响左边那道细线的颜色。 */
+    /** 往事件流里写一行。kind 只影响左边那道细线的颜色。展览模式没有事件流，直接丢。 */
     push(kind, text) {
+      if (!traceList) return;
       const stamp = ((performance.now() - t0) / 1000).toFixed(1);
       const li = el('li', `tr ${kind}`);
       li.append(el('time', null, `+${stamp}`), el('span', null, text));
@@ -558,6 +647,11 @@ export function createConsole(root, { joints, modeBar, onDrive }) {
     panelEl,
 
     start() {
+      // 展览默认停在标了 default 的那一块（插值），观众一进场就读到"它为什么会动"
+      if (exhibit) {
+        const d = PLATES.findIndex((p) => p.default);
+        if (d >= 0) plateIndex = d;
+      }
       // ?plate=0|1|2|3|4 直接钉住某一块，演示时不用等它自己轮
       const want = new URLSearchParams(location.search).get('plate');
       const i = Number(want);
