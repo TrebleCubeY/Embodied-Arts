@@ -17,7 +17,7 @@ wsl -d Ubuntu --cd ~/lerobot
 3. **attach** —— 用管理员权限启动 PowerShell，四个设备一次挂上
 
 ```powershell
-'4-2','4-3','4-4' | ForEach-Object { usbipd attach --wsl --busid $_ }
+'5-1','5-2','5-3','5-4' | ForEach-Object { usbipd attach --wsl --busid $_ }
 ```
 
 逐个挂也是这四条：
