@@ -49,9 +49,10 @@ param(
 
   [switch]$NoBrowser,
 
-  # 展览模式：两块观众屏全屏、屏上不留任何调参入口。
-  # 只是给页面 URL 带上 mode=exhibition，不影响后端与桥。
-  [switch]$Exhibition,
+  # 展览模式**默认就是开的**：两块观众屏全屏、屏上不留任何调参入口。
+  # 只是给页面 URL 带一个 mode=exhibition，不影响后端与桥。
+  # 要看带标题条、带连接参数的普通观众页，加 -NoExhibition。
+  [switch]$NoExhibition,
 
   # 跳过 usbipd attach（设备已经挂好时用，省一次管理员提示）
   [switch]$NoAttach,
@@ -308,10 +309,10 @@ $opened = @()
 # 变量名允许含 ?，双引号里 "$base?view=twin" 会被解析成变量 $base?view
 # （不存在）→ 拼出来是 "=twin"，Chrome 收到 --app==twin，表现就是弹两个空白页。
 $base = 'http://127.0.0.1:' + $Port + '/'
-# 展览模式给两块观众屏的 URL 各带一个 mode=exhibition。
+# 展览模式默认开；-NoExhibition 才退回带标题条的普通观众页。
 # 页面在展览模式下不建操作者入口、不显示标题条上的连接参数，
 # 也不会因为打开/刷新而改变后端的播放状态（观众窗只订阅）。
-$ex = if ($Exhibition) { '&mode=exhibition' } else { '' }
+$ex = if ($NoExhibition) { '' } else { '&mode=exhibition' }
 $urlTwin = $base + '?view=twin' + $ex
 $urlCode = $base + '?view=code' + $ex
 
