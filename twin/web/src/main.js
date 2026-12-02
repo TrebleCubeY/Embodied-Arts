@@ -86,6 +86,10 @@ let cfg = readConfig(params, params.get('preset'));
 if (params.get('solid') === '1') cfg.body = 'solid';
 applyConfig(cfg);
 
+// URL 上写了 ?preset= 就等于把这块屏的配色钉死：别人在操作台上改，
+// 它不跟着动（现场要让某块屏保持某个样子时用）。
+const PINNED = params.has('preset');
+
 const viewport = document.getElementById('viewport');
 const loadingEl = document.getElementById('loading');
 const loadingMsg = loadingEl?.querySelector('.msg');
@@ -201,9 +205,15 @@ function applyAppearance(patch, { broadcast = false } = {}) {
   codeLayer?.setSpeed?.(cfg.scroll);
 
   operatorPanel?.sync(cfg);
-  // 只有"人在操作台上改"才往外喊。观众屏收到别人的配置时走的是同一条路径，
-  // 但 broadcast 为 false —— 否则三块屏会互相推来推去。
-  if (broadcast) publishAppearance(cfg);
+  // 只有"人在操作台上改"才往外喊。**两条通道都发**：
+  //   WS        跨浏览器 profile 的唯一办法（两块观众屏是两条独立的 chrome，
+  //             各用各的 --user-data-dir，localStorage 与 BroadcastChannel 互不相通）
+  //   BC/存储   同一 profile 里的多个 tab，即时且不占后端
+  // 收到别人的配置时走同一条路径，但 broadcast 为 false —— 否则会成环。
+  if (broadcast) {
+    publishAppearance(cfg);
+    link?.send({ type: 'appearance', config: cfg });
+  }
   return cfg;
 }
 
@@ -249,10 +259,14 @@ if (OPERATOR) {
 
 // 别的窗口在操作台改了参数：观众屏跟着变。**只接表现层**，
 // 不碰播放状态、不碰视图状态 —— 观众窗仍然是只订阅的。
-onAppearance((next) => {
-  // 操作台自己也会收到别人的广播（比如另一个操作台窗口），照样应用
+function acceptRemoteAppearance(next) {
+  if (!next || PINNED) return; // URL 钉了 ?preset= 的窗口不跟随
+  // 自检也不跟随：断言要在确定的配色下成立，不能被上一次操作台留下的设置带偏
+  if (params.has('selftest')) return;
   applyAppearance(next);
-});
+}
+
+onAppearance(acceptRemoteAppearance);
 
 // ─────────────────────────────────────────────────────────── 控制
 
@@ -444,9 +458,14 @@ function startLink() {
       } else if (msg.type === 'state') {
         codeLayer?.push('transport', msg.paused ? '后端已暂停' : '后端已恢复');
       } else if (msg.type === 'hello') {
-        // 后连上来的窗口靠 hello 里的这两个字段对齐
+        // 后连上来的窗口靠 hello 里的这几个字段对齐
         if (msg.drive) applyDrive(msg.drive);
         if (msg.override) view.takeOver('remote');
+        // 一进来就套用当前配色：不用等操作台再动一次
+        if (msg.appearance) acceptRemoteAppearance(msg.appearance);
+      } else if (msg.type === 'appearance') {
+        // 操作台改了配色 / 机位 / 滚动速度
+        acceptRemoteAppearance(msg.config);
       } else if (msg.type === 'drive') {
         applyDrive(msg);
       } else if (msg.type === 'override') {

@@ -91,6 +91,9 @@ class Broadcaster:
         # 最近一次动作事件。动作事件只在动作切换时才发，所以中途连上来的页面
         # 得靠这一份补发，否则代码面板会空到下一次切换（最长一个动作的时长）。
         self.last_action_event = None
+        # 最近一次外观配置。操作台改配色 / 机位 / 滚动速度，其它屏跟着变；
+        # 中途连上来的页面靠它一次对上，不用等下一次改动。
+        self.appearance = None
         self._events = []
         self._server = None
 
@@ -112,6 +115,19 @@ class Broadcaster:
             return
         self.override = on
         self.queue_event({"type": "override", "on": on})
+
+    def set_appearance(self, cfg):
+        """外观配置。后端不解释内容，只留存并转发给所有客户端。
+
+        为什么不靠浏览器自己的 BroadcastChannel：两块观众屏是两条独立的
+        chrome.exe，各用各的 --user-data-dir，属于不同 profile ——
+        localStorage 与 BroadcastChannel 在它们之间完全不互通。
+        WS 是唯一所有人共享的通道，所以这条也走它。
+        """
+        if not isinstance(cfg, dict):
+            return
+        self.appearance = cfg
+        self.queue_event({"type": "appearance", "config": cfg})
 
     async def _send_text(self, payload: str, only=None):
         targets = [only] if only is not None else [c for c in self.clients if c not in self.control_only]
@@ -139,6 +155,8 @@ class Broadcaster:
                     # 后连上来的窗口要立刻知道当前档位与接管状态
                     "drive": self.drive,
                     "override": self.override,
+                    # 以及当前的配色 / 机位 / 滚动速度
+                    "appearance": self.appearance,
                 }
             ),
             only=conn,
@@ -189,6 +207,9 @@ class Broadcaster:
                 self.on_keyframe(msg)
         elif kind in ("drive", "play"):
             self._forward(msg)
+        elif kind == "appearance":
+            # 纯表现层，不转给桥
+            self.set_appearance(msg.get("config"))
         elif kind == "override":
             self.set_override(bool(msg.get("on")))
 

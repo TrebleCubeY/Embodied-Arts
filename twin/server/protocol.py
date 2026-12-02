@@ -35,7 +35,21 @@ assert _FRAME.size == FRAME_SIZE, f"状态帧布局变了：算出 {_FRAME.size}
 # drive / play 是"换驱动档"与"暂停预设动作"，会一路转到 WSL 里的桥；
 # override 只说"谁在写关节值"，不出后端；control-only 用于只要控制不要状态帧的客户端
 # （USB 小键盘那个常驻进程，省掉 30Hz 的无用流量）。
-CONTROL_TYPES = ("hello", "pause", "resume", "keyframe", "drive", "play", "override", "control-only")
+CONTROL_TYPES = (
+    "hello",
+    "pause",
+    "resume",
+    "keyframe",
+    "drive",
+    "play",
+    "override",
+    "control-only",
+    # 外观配置（配色 / 机位 / 滚动速度）。纯表现层：后端只转发和留存，
+    # 不解释内容，也不往桥上转。走 WS 而不是浏览器本地广播，是因为
+    # 两块观众屏用的是各自的 --user-data-dir（独立 profile），
+    # localStorage 与 BroadcastChannel 在它们之间根本不互通。
+    "appearance",
+)
 
 
 def pack_frame(*, t, seq, actual, target, mode, blend, grip) -> bytes:
